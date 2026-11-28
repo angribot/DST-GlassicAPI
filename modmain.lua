@@ -10,8 +10,7 @@ PreloadAssets = {}
 local ENV = env
 GLOBAL.setfenv(1, GLOBAL)
 
--- Publish explicitly: strict.lua rejects implicit globals in function-loaded mod chunks.
-rawset(_G, "GlassicAPI", {})
+GlassicAPI = {}
 
 ------------------------------------------------------------------------------------------------------------
 -- Import Utils
@@ -118,11 +117,7 @@ end
 GlassicAPI.SetFloatData = function(inst, swap_data)
 	local floater = inst.components.floater
 	if floater and swap_data then
-		if floater.SetSwapData then
-			floater:SetSwapData(swap_data)
-		else
-			floater.swap_data = swap_data
-		end
+		floater:SetSwapData(swap_data)
 	end
 end
 

@@ -52,8 +52,7 @@ end)
 
 local _PreviewAction = StateGraphInstance.PreviewAction
 
--- Actions from other mods share the code counter, so match mod_name too. Only actions
--- registered by this mod get the common action handler injected.
+-- AddAction (modutil.lua) numbers each mod's actions from 1, so codes repeat across mods; match mod_name too.
 local function ensure_common_action_handler(sg, action)
 	if sg.actionhandlers and not sg.actionhandlers[action] and action.code == ACTIONS.COMMON_ACTION.code and action.mod_name == ACTIONS.COMMON_ACTION.mod_name then
 		sg.actionhandlers[action] = sg.actionhandlers[ACTIONS.COMMON_ACTION]
