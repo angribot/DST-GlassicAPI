@@ -1,6 +1,6 @@
 ## Game source
 
-Find the local checkout of DST-scripts, the game's scripts ("游戏源码", "原版", "上游"), in the `workspace.library` entries of `.luarc.json` (machine-local, gitignored); ask if it is missing. Each commit is one game build, so its history shows upstream updates.
+Find the local checkout of DST-scripts, the game's scripts ("游戏源码", "原版", "上游"), in the `workspace.library` entries of `.luarc.json` (machine-local, gitignored; `jq '."workspace.library"' .luarc.json`); ask if it is missing. It holds the contents of `scripts/` at its root. Each commit is one game build, so its history shows upstream updates.
 
 Target the latest game build.
 
@@ -27,7 +27,8 @@ Target DST's Lua 5.1 runtime plus `bit`, not LuaJIT extensions.
 - Access standard globals missing from the mod environment through `GLOBAL`, including `unpack`, `coroutine`, and `loadstring`.
 - Keep coroutine yields outside C-call boundaries, including `pcall`/`xpcall`, metamethods, `table.sort` comparators, and `gsub` callbacks.
 - Avoid relying on cross-runtime `math.random` sequences or out-of-range `%d` formatting.
-- Check syntax with `stylua --syntax Lua51 - < file > /dev/null`. It accepts `\x` escapes, so search for those separately.
+
+`.lint/check-lua` checks the first rule, `table.unpack`, and stylua formatting (fix with `stylua <file>`). The pre-commit hook runs it and `.lint/check-changelog`; enable the hook once per clone with `git config core.hooksPath .githooks`.
 
 ## Testing
 
@@ -39,11 +40,12 @@ Release notes live in the `changelog` variable of `modinfo.lua`; there is no CHA
 
 - Each language block opens with the current release's entries and no heading, since `description` already prepends "更新内容:" / "Changes:".
 - After a blank line, `最近更新：` / `Recent Changes:` lists earlier entries of the current minor series, newest first.
-- Bump the version once the current one is published to the Workshop; ask if you cannot tell. The user picks X (major), Y (minor), or Z (patch); propose one if they did not.
-- No bump: add the entries to the current release, leave Recent Changes as is, and commit them with the change they describe.
+- Publish with `.workshop/publish.sh`, after a `--dry-run`.
+- Bump the version when `.workshop/publish.sh --published-version` prints the `version` in `modinfo.lua`. The user picks X (major), Y (minor), or Z (patch); propose one if they did not.
+- No bump, while the published version is below `version`: add the entries to the current release in a commit of their own, leaving Recent Changes as is.
 - Z bump (e.g. `4.2.13` → `4.2.14`): write the new entries at the top and move the previous release's entries to the top of Recent Changes. The first patch of a series creates that section. Recent Changes accumulates every entry since the minor release.
 - X or Y bump (e.g. `4.1.1` → `4.2`, `3.4.5` → `4.0`): replace the whole changelog with this release's entries and drop Recent Changes.
-- Commit a bump on its own as `chore: bump version to X.Y.Z`, title only.
+- Commit a bump as `chore: bump version to X.Y.Z`, title only, carrying the release's changelog: its entries and the move into Recent Changes. The commits it releases leave the changelog alone.
 - Keep Chinese and English in lockstep: same entries, same order, moved and dropped together.
 - Write each entry as a mod-author-facing `- ` line describing the API's observable behavior.
 - Write both languages in the simple present: `RecipeSortBefore/RecipeSortAfter要求a、b为不同的非空字符串` / `RecipeSortBefore/RecipeSortAfter require distinct, non-empty strings for a and b`. Chinese entries drop 了; English entries without a subject start with the base verb (`Keep filter indices in sync after recipe sorting`).
