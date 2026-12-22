@@ -184,6 +184,15 @@ Sim.ReskinEntity = function(self, guid, targetskinname, reskinname, skin_id, use
 	return unpack(ret)
 end
 
+local function restore_character_list(added_characters, ...)
+	for i = #DST_CHARACTERLIST, 1, -1 do
+		if added_characters[DST_CHARACTERLIST[i]] then
+			table.remove(DST_CHARACTERLIST, i)
+		end
+	end
+	return ...
+end
+
 local function apply_temp_character(base_fn, ...)
 	if IsTableEmpty(HEADSKIN_CHARACTERS) then
 		return base_fn(...)
@@ -195,13 +204,7 @@ local function apply_temp_character(base_fn, ...)
 			added_characters[character] = true
 		end
 	end
-	local ret = { base_fn(...) }
-	for i = #DST_CHARACTERLIST, 1, -1 do
-		if added_characters[DST_CHARACTERLIST[i]] then
-			table.remove(DST_CHARACTERLIST, i)
-		end
-	end
-	return unpack(ret)
+	return restore_character_list(added_characters, base_fn(...))
 end
 
 -- Drop skinnable starting items whose skins are all exclusive to other characters.
