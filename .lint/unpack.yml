@@ -1,0 +1,48 @@
+id: unpack-results
+language: lua
+severity: warning
+message: 'unpack may drop results after a nil. Pass them through a function as "...", or give unpack an explicit count.'
+rule:
+  pattern: unpack($RESULTS)
+  any:
+    - has:
+        kind: arguments
+        has:
+          matches: packed-call
+    - inside:
+        stopBy: end
+        follows:
+          stopBy: end
+          kind: variable_declaration
+          has:
+            kind: assignment_statement
+            all:
+              - has:
+                  kind: variable_list
+                  has:
+                    pattern: $RESULTS
+              - has:
+                  kind: expression_list
+                  has:
+                    matches: packed-call
+utils:
+  packed-call:
+    kind: table_constructor
+    has:
+      kind: field
+      nthChild:
+        position: 1
+        ofRule:
+          kind: field
+      has:
+        field: value
+        any:
+          - kind: function_call
+          - kind: vararg_expression
+    not:
+      has:
+        kind: field
+        nthChild:
+          position: 2
+          ofRule:
+            kind: field

@@ -23,12 +23,13 @@ Target DST's Lua 5.1 runtime plus `bit`, not LuaJIT extensions.
 
 - Use Lua 5.1 syntax: no `goto`/labels, `\x`/`\z` escapes, floor division, or native bitwise operators. Use `bit` for bitwise operations.
 - Use `unpack` and `loadstring` instead of `table.unpack` and string-based `load`. Pass arguments to `xpcall` through a closure.
+- Forward a wrapped call's results through a function as `...`, or give `unpack` an explicit count; `unpack({ f() })` may drop results after a `nil`.
 - Use `table.concat` for repeated strings with separators and `math.log(x) / math.log(base)` for other logarithm bases. Lua 5.1 silently ignores the extra arguments to `string.rep` and `math.log`.
 - Access standard globals missing from the mod environment through `GLOBAL`, including `unpack`, `coroutine`, and `loadstring`.
 - Keep coroutine yields outside C-call boundaries, including `pcall`/`xpcall`, metamethods, `table.sort` comparators, and `gsub` callbacks.
 - Avoid relying on cross-runtime `math.random` sequences or out-of-range `%d` formatting.
 
-`.lint/check-lua` checks the first rule, `table.unpack`, and stylua formatting (fix with `stylua <file>`). The pre-commit hook runs it and `.lint/check-changelog`; enable the hook once per clone with `git config core.hooksPath .githooks`.
+`.lint/check-lua` checks the first rule, `table.unpack`, unpacked call results, and stylua formatting (fix with `stylua <file>`). The pre-commit hook runs it and `.lint/check-changelog`; enable the hook once per clone with `git config core.hooksPath .githooks`.
 
 ## Testing
 

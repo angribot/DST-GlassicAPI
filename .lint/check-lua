@@ -9,10 +9,14 @@ Usage:
 
 Reports Lua that DST's Lua 5.1 runtime rejects or misreads, and Lua that
 stylua would reformat. By default it checks the staged Lua files; --all checks
-every tracked Lua file.
+every tracked Lua file. The ast-grep rule reports only added lines unless --all
+is given.
 
   stylua --syntax Lua51  goto, labels, floor division, bitwise operators
   grep                   \x and \z escapes, table.unpack
+  ast-grep               unpack(t) where t = { f(...) }, which may drop results
+                         after a nil: pass them through a function as "...",
+                         or give unpack an explicit count
   stylua --check         formatting from .editorconfig; fix with stylua <file>
 EOF
 }
@@ -38,9 +42,12 @@ while (($#)); do
     shift
 done
 
-command -v stylua >/dev/null || die "stylua is required"
+for tool in stylua ast-grep jq; do
+    command -v "$tool" >/dev/null || die "$tool is required"
+done
 
 ROOT="$(git rev-parse --show-toplevel)"
+RULE="$ROOT/.lint/unpack.yml"
 cd "$ROOT"
 
 FILES=()
@@ -71,6 +78,12 @@ parse_reason() {
     printf '%s' "$reason"
 }
 
+added_lines() {
+    git diff --cached -U0 --no-color -- "$1" |
+        sed -n 's/^@@ -[0-9,]* +\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} @@.*$/\1 \3/p' |
+        awk '{ n = NF > 1 ? $2 : 1; for (i = 0; i < n; i++) print $1 + i }'
+}
+
 FINDINGS=()
 for file in "${FILES[@]}"; do
     if ! error="$(content "$file" | stylua --syntax Lua51 - 2>&1 >/dev/null)"; then
@@ -81,6 +94,15 @@ for file in "${FILES[@]}"; do
     while IFS= read -r match; do
         FINDINGS+=("$file:$match")
     done < <(content "$file" | grep -n -E '\\[xz]|table\.unpack' || true)
+    matches="$(content "$file" | ast-grep scan --rule "$RULE" --stdin --json=stream |
+        jq -r '"\(.range.start.line + 1):\(.text)"')"
+    [[ -n "$matches" ]] || continue
+    [[ "$ALL" == true ]] || added="$(added_lines "$file")"
+    while IFS= read -r match; do
+        if [[ "$ALL" == true ]] || grep -qx "${match%%:*}" <<<"$added"; then
+            FINDINGS+=("$file:$match may drop results after a nil")
+        fi
+    done <<<"$matches"
 done
 
 ((${#FINDINGS[@]} == 0)) && exit 0
