@@ -171,17 +171,19 @@ SpawnPrefab = function(name, skin, skin_id, creator, ...)
 	return ent
 end
 
-local reskin_entity = Sim.ReskinEntity
-Sim.ReskinEntity = function(self, guid, targetskinname, reskinname, skin_id, userid, ...)
-	local ent = Ents[guid]
-	-- Reskin Entity
-	local ret = { reskin_entity(self, guid, targetskinname, reskinname, skin_id, userid, ...) }
+local function finish_reskin_entity(ent, targetskinname, reskinname, userid, ...)
 	-- Execute mod skin init_fn. Reskinning to the same skin is forced because a
 	-- rejected ReskinEntity may already have run the old skin's clear_fn.
 	if validate_mod_skin(reskinname, userid) then
 		init_mod_skin(ent, reskinname, nil, targetskinname == reskinname)
 	end
-	return unpack(ret)
+	return ...
+end
+
+local reskin_entity = Sim.ReskinEntity
+Sim.ReskinEntity = function(self, guid, targetskinname, reskinname, skin_id, userid, ...)
+	local ent = Ents[guid]
+	return finish_reskin_entity(ent, targetskinname, reskinname, userid, reskin_entity(self, guid, targetskinname, reskinname, skin_id, userid, ...))
 end
 
 local function restore_character_list(added_characters, ...)
@@ -229,6 +231,11 @@ local function filter_starting_items(items, char)
 	return filtered
 end
 
+local function restore_inv_item_list(get_starting_items, ...)
+	GetUniquePotentialCharacterStartingInventoryItems = get_starting_items
+	return ...
+end
+
 -- Temporarily wrap GetUniquePotentialCharacterStartingInventoryItems, which returns a copy
 -- (including seasonal/extra items), so TUNING tables are never mutated.
 local function apply_temp_inv_item_list(base_fn, char, ...)
@@ -240,9 +247,7 @@ local function apply_temp_inv_item_list(base_fn, char, ...)
 	GetUniquePotentialCharacterStartingInventoryItems = function(character, ...)
 		return filter_starting_items(get_starting_items(character, ...), character)
 	end
-	local ret = { base_fn(...) }
-	GetUniquePotentialCharacterStartingInventoryItems = get_starting_items
-	return unpack(ret)
+	return restore_inv_item_list(get_starting_items, base_fn(...))
 end
 
 local validate_spawn_prefab_request = ValidateSpawnPrefabRequest
@@ -268,17 +273,18 @@ LoadoutSelect.ApplySkinPresets = function(...)
 	return apply_temp_character(apply_skin_presets, ...)
 end
 
-local SkinPresetsPopup = require("screens/redux/skinpresetspopup")
-local SkinPresetsPopup_ctor = SkinPresetsPopup._ctor
-SkinPresetsPopup._ctor = function(self, ...)
-	local ret = { apply_temp_character(SkinPresetsPopup_ctor, self, ...) }
-
+local function wrap_scroll_update(self, ...)
 	local scroll_widget_apply = self.scroll_list.update_fn
 	self.scroll_list.update_fn = function(...)
 		return apply_temp_character(scroll_widget_apply, ...)
 	end
+	return ...
+end
 
-	return unpack(ret)
+local SkinPresetsPopup = require("screens/redux/skinpresetspopup")
+local SkinPresetsPopup_ctor = SkinPresetsPopup._ctor
+SkinPresetsPopup._ctor = function(self, ...)
+	return wrap_scroll_update(self, apply_temp_character(SkinPresetsPopup_ctor, self, ...))
 end
 
 local DefaultSkinSelectionPopup = require("screens/redux/defaultskinselection")
@@ -287,6 +293,12 @@ function DefaultSkinSelectionPopup:_ctor(user_profile, character, ...)
 	-- self.character is not set until the original ctor runs, so use the argument.
 	return apply_temp_inv_item_list(DefaultSkinSelectionPopup_ctor, character, self, user_profile, character, ...)
 end
+
+local function restore_check_ownership(previous_check_ownership, ...)
+	InventoryProxy.CheckOwnership = previous_check_ownership
+	return ...
+end
+
 local DefaultSkinSelectionPopup_GetSkinsList = DefaultSkinSelectionPopup.GetSkinsList
 ---@diagnostic disable-next-line: duplicate-set-field
 DefaultSkinSelectionPopup.GetSkinsList = function(self, ...)
@@ -297,9 +309,7 @@ DefaultSkinSelectionPopup.GetSkinsList = function(self, ...)
 		end
 		return previous_check_ownership(inventory, name, ...)
 	end
-	local ret = { DefaultSkinSelectionPopup_GetSkinsList(self, ...) }
-	InventoryProxy.CheckOwnership = previous_check_ownership
-	return unpack(ret)
+	return restore_check_ownership(previous_check_ownership, DefaultSkinSelectionPopup_GetSkinsList(self, ...))
 end
 
 local function is_character(prefab)
