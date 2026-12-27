@@ -3,6 +3,8 @@
 	1. You must not publish your mod to WeGame.
 	2. You must make your mods compatible with Glassic API.
 --]]
+require("glassicapi/internal/runtime").Init(env)
+
 Assets = {}
 PrefabFiles = {}
 PreloadAssets = {}
