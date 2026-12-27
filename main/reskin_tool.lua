@@ -1,6 +1,16 @@
 local AddPrefabPostInit = AddPrefabPostInit
 GLOBAL.setfenv(1, GLOBAL)
 
+local function restore_dst_character(prefab, ...)
+	for i = #DST_CHARACTERLIST, 1, -1 do
+		if DST_CHARACTERLIST[i] == prefab then
+			table.remove(DST_CHARACTERLIST, i)
+			break
+		end
+	end
+	return ...
+end
+
 -- Official can_cast_fn only restricts beard reskinning to the owner for DST_CHARACTERLIST.
 -- Temporarily add the mod character so the official checks (target redirect, _playerlink,
 -- reskin_tool_cannot_target_this, GetNextSkin, PREFAB_SKINS_SHOULD_NOT_SELECT) all apply.
@@ -9,14 +19,7 @@ local function call_as_dst_character(fn, prefab, ...)
 		return fn(...)
 	end
 	table.insert(DST_CHARACTERLIST, prefab)
-	local ret = { fn(...) }
-	for i = #DST_CHARACTERLIST, 1, -1 do
-		if DST_CHARACTERLIST[i] == prefab then
-			table.remove(DST_CHARACTERLIST, i)
-			break
-		end
-	end
-	return unpack(ret)
+	return restore_dst_character(prefab, fn(...))
 end
 
 AddPrefabPostInit("reskin_tool", function(inst)
