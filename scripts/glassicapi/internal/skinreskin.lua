@@ -115,8 +115,10 @@ return function(skins)
 			return
 		end
 		-- Hull:LoadPostPass restores an existing plank with its stored id.
-		-- A shard reskin instead includes the originating session.
-		if id == nil or userid ~= nil or session ~= nil then
+		-- ReskinWorldMigrator mirrors an already applied theme. The remote
+		-- shard receives the source session, not the player or character.
+		local mirror = session ~= nil and userid == nil and target.components.worldmigrator
+		if not mirror and (id == nil or userid ~= nil or session ~= nil) then
 			local player = spawn.Player(userid)
 			if not skins.CanApply(name, target.prefab, userid, player and player.prefab) or not Accepts(target, player, name) then
 				return

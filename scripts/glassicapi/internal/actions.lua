@@ -127,7 +127,14 @@ local function Register(mod_env, id, def)
 	if def.collectors then
 		add_collectors(mod_env, action, def.collectors)
 	end
-	local handler = ActionHandler(action, def.state)
+	local state = def.state
+	if type(state) == "function" then
+		local select_state = state
+		state = function(...)
+			return runtime.Callback(modname, id, select_state, ...)
+		end
+	end
+	local handler = ActionHandler(action, state)
 	mod_env.AddStategraphActionHandler("wilson", handler)
 	mod_env.AddStategraphActionHandler("wilson_client", handler)
 	return action

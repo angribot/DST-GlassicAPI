@@ -96,7 +96,7 @@ local function Install(skins, allowed)
 
 	local restore = SpawnSaveRecord
 	SpawnSaveRecord = function(saved, ...)
-		if not saved.skin_id and skins.IsManaged(saved.skinname) then
+		if (not saved.skin_id or saved.skin_id == 0) and skins.IsManaged(saved.skinname) then
 			return runtime.WithValue(context, "restoring", saved, restore, saved, ...)
 		end
 		return restore(saved, ...)
@@ -113,7 +113,7 @@ local function Install(skins, allowed)
 		local base = prefab:match("[^/]*$")
 		-- Existing items (including migrated items and stack splits) carry
 		-- their stored id, not a requesting user. Never revoke them on load.
-		local saved = id ~= nil and (creator == nil or type(creator) == "table")
+		local saved = id ~= nil and id ~= 0 and (creator == nil or type(creator) == "table")
 		local restoring = context.restoring
 		if restoring and restoring.prefab == prefab and restoring.skinname == name and creator == nil then
 			saved = true
@@ -139,7 +139,9 @@ local function Install(skins, allowed)
 				end
 			end
 		end
-		if not definition or definition.type ~= "item" or definition.base_prefab ~= base or not (saved or allowed(name, creator, player and player.prefab)) then
+		-- Vanilla also passes the stored appearance to a different prefab
+		-- (upgrades and attached FX). A request with a user is never a transfer.
+		if not definition or definition.type ~= "item" or not (saved or (definition.base_prefab == base and allowed(name, creator, player and player.prefab))) then
 			return spawn(prefab, nil, nil, creator)
 		end
 		return FinishSpawn(name, custom, spawn(prefab, ...))

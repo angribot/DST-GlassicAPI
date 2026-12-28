@@ -33,6 +33,8 @@ Use `GA` in `modimport` files. In prefabs, use `require("glassicapi")` for share
 | `COMMON_ACTION`, `ShellComponent` | Use `GA.Actions.Register` with unique IDs and existing components. Keep existing component names; use `glassicaction` only for a new marker. |
 | `MergeStringsToGLOBAL`, `MergeTranslationFromPO`, `UpvalueUtil` | Use `GA.Strings.Merge`, `GA.Strings.LoadPO` and `require("glassicapi/upvalue")`. Translation tools move to `require("glassicapi/tools/translation")`. |
 
+Use `GA.Tech.EffectiveLevel(level, bonus, tempbonus)` to check each reachable combination before applying bonuses. It returns the sum and rejects individual values or totals outside the integer range 0–7. Use zero for an absent level or bonus.
+
 See [#12](https://github.com/angribot/DST-GlassicAPI/issues/12) for examples and release checks.
 
 ## If a mod fails to load

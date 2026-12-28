@@ -11,6 +11,18 @@ local function Env()
 	return library
 end
 
+-- Keep a modname frame for vanilla initprint even when modmain tail-calls
+-- a registration. The extra call forwards every result, including nils.
+local function Forward(...)
+	return ...
+end
+
+local function Bind(mod_env, fn)
+	return setfenv(function(...)
+		return Forward(fn(mod_env, ...))
+	end, mod_env)
+end
+
 -- Lua 5.1's xpcall does not forward arguments to the callback.
 local function Protected(fn, ...)
 	local args, count = { ... }, select("#", ...)
@@ -64,4 +76,4 @@ local function IsArray(values)
 	return count == size
 end
 
-return { Init = Init, Env = Env, WithValue = WithValue, Callback = Callback, IsName = IsName, IsArray = IsArray }
+return { Init = Init, Env = Env, Bind = Bind, WithValue = WithValue, Callback = Callback, IsName = IsName, IsArray = IsArray }

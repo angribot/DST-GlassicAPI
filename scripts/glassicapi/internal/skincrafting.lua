@@ -7,7 +7,7 @@ local spawn = require("glassicapi/internal/skinspawn")
 local context = {}
 local function UnlockCheck(fn, single)
 	return function(...)
-		if context.unlock then
+		if context.ignore_managed_ownership then
 			return fn(...)
 		end
 		if single then
@@ -19,7 +19,7 @@ local function UnlockCheck(fn, single)
 				return fn(...)
 			end
 		end
-		return runtime.WithValue(context, "unlock", true, fn, ...)
+		return runtime.WithValue(context, "ignore_managed_ownership", true, fn, ...)
 	end
 end
 
@@ -97,8 +97,7 @@ local function InstallBuild(class, skins)
 			local product = recipe.product
 			local skin
 			if product ~= recipe.name and skins.HasSkins(product) then
-				local list = PREFAB_SKINS[product]
-				local name = list and list[request.slot]
+				local name = PREFAB_SKINS[product][request.slot]
 				if skins.Base(name) == product then
 					skin = name
 				end
@@ -269,7 +268,7 @@ local function InstallMenu(skins)
 			-- Only run the unpin branch with managed ownership hidden.
 			-- On a host a successful click also validates and queues the skin.
 			if recipe and recipe.unlocks_from_skin and skins.HasSkins(recipe.product) and not HasUnlock(skins, nil, recipe.product) then
-				return runtime.WithValue(context, "unlock", true, click, ...)
+				return runtime.WithValue(context, "ignore_managed_ownership", true, click, ...)
 			end
 			return click(...)
 		end)
@@ -299,13 +298,13 @@ end
 local function Install(skins)
 	local check, client = InventoryProxy.CheckOwnership, InventoryProxy.CheckClientOwnership
 	InventoryProxy.CheckOwnership = function(...)
-		if context.unlock and skins.IsManaged(select(2, ...)) then
+		if context.ignore_managed_ownership and skins.IsManaged(select(2, ...)) then
 			return false
 		end
 		return check(...)
 	end
 	InventoryProxy.CheckClientOwnership = function(...)
-		if context.unlock and skins.IsManaged(select(3, ...)) then
+		if context.ignore_managed_ownership and skins.IsManaged(select(3, ...)) then
 			return false
 		end
 		return client(...)

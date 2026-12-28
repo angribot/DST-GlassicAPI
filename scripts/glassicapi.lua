@@ -1,4 +1,5 @@
-local library = require("glassicapi/internal/runtime").Env()
+local runtime = require("glassicapi/internal/runtime")
+local library = runtime.Env()
 
 local domains = {
 	Assets = "assets",
@@ -8,18 +9,6 @@ local domains = {
 	Skins = "skins",
 	Strings = "strings",
 }
-
--- Keep a modname frame for vanilla initprint even when modmain tail-calls
--- a registration. The extra call forwards every result, including nils.
-local function results(...)
-	return ...
-end
-
-local function bind(mod_env, fn)
-	return setfenv(function(...)
-		return results(fn(mod_env, ...))
-	end, mod_env)
-end
 
 -- Resolve each namespace on first use. Only the binding keeps the caller alive.
 local function new_api(mod_env)
@@ -38,7 +27,7 @@ local function new_api(mod_env)
 			end
 			if mod_env and exports.bound then
 				for key, fn in pairs(exports.bound) do
-					namespace[key] = bind(mod_env, fn)
+					namespace[key] = runtime.Bind(mod_env, fn)
 				end
 			end
 			api[name] = namespace
