@@ -21,10 +21,8 @@ local function call_as_dst_character(fn, prefab, ...)
 	return restore_dst_character(prefab, fn(...))
 end
 
-local install
-require("glassicapi/internal/skins").legacy.tool = function(postinit)
-	install = postinit
-end
+local legacy = require("glassicapi/internal/skins").legacy
+legacy.hasTool = true
 
 AddPrefabPostInit("reskin_tool", function(inst)
 	if not GLOBAL.TheWorld.ismastersim then
@@ -43,8 +41,8 @@ AddPrefabPostInit("reskin_tool", function(inst)
 		end
 		return call_as_dst_character(can_cast_fn, real_target.prefab, doer, target, ...)
 	end
-	if install then
-		install(inst, can_cast)
+	if legacy.PostInitTool then
+		legacy.PostInitTool(inst, can_cast)
 	else
 		spellcaster:SetCanCastFn(can_cast)
 	end

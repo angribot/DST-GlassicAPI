@@ -14,7 +14,7 @@ PreloadAssets = {}
 local api = require("glassicapi")
 local skins = require("glassicapi/internal/skins")
 local recipes = require("glassicapi/internal/recipes")
-local tech = require("glassicapi/internal/tech").bound
+local tech = require("glassicapi/internal/tech")
 local translation = require("glassicapi/tools/translation")
 local upvalue = require("glassicapi/upvalue")
 local ModManager = GLOBAL.ModManager
@@ -131,10 +131,6 @@ GlassicAPI.ShellComponent = GLOBAL.Class(function(self, inst)
 end)
 
 ------------------------------------------------------------------------------------------------------------
-
-local function add_tech(mod_env, name, bonus_available)
-	tech.Register(mod_env, { { name = name, bonus = bonus_available } })
-end
 
 -- Legacy trees may overwrite an existing tree or refer to a future type.
 -- custom prototyper trees.
@@ -285,23 +281,13 @@ local ENV_API = {
 	InitCharacterAssets = init_character_assets,
 	InitMinimapAtlas = init_minimap_atlas,
 	SetOnequipSkinItem = skins.bound.SetOnequipSkinItem,
-	AddTech = add_tech,
+	AddTech = tech.AddLegacy,
 	AddRecipe = add_recipe,
 	RecipeSortBefore = recipe_sort_before,
 	RecipeSortAfter = recipe_sort_after,
 }
 
--- initprint searches the live stack for modname, including for tail calls.
-local function results(...)
-	return ...
-end
-
-local function bind_function(mod_env, fn)
-	return GLOBAL.setfenv(function(...)
-		return results(fn(mod_env, ...))
-	end, mod_env)
-end
-
+local bind_function = require("glassicapi/internal/runtime").Bind
 local function bind(api, mod_env)
 	for name, fn in GLOBAL.pairs(ENV_API) do
 		api[name] = bind_function(mod_env, fn)

@@ -2,7 +2,7 @@
 -- to the same registry as require("glassicapi").Skins. Only the old API can
 -- mutate its own policies or grant inventory items without a base prefab.
 local skins = require("glassicapi/internal/skins")
-local spawn = require("glassicapi/internal/skinspawn")
+local runtime = require("glassicapi/internal/runtime")
 local legacy = skins.legacy
 local entries = legacy.declarations
 local affinity = require("skin_affinity_info")
@@ -16,11 +16,12 @@ for _, list in pairs(GLOBAL.PREFAB_SKINS) do
 	end
 end
 
-local function player_from_id(id)
-	if type(id) == "table" then
-		return id.prefab and id or nil
+-- Vanilla builds its recipes before LoadMods. An old grant may still
+-- unlock a mod product, but must not satisfy a vanilla entitlement.
+for _, recipe in pairs(GLOBAL.AllRecipes) do
+	if recipe.unlocks_from_skin then
+		legacy.protected[recipe.product] = true
 	end
-	return spawn.Player(id)
 end
 
 local function can_use(name, character)
@@ -35,27 +36,11 @@ local function can_use(name, character)
 	return true
 end
 
-local function validate(name, userid)
-	local entry = entries[name]
-	if not entry or entry.test == false then
-		return nil
-	end
-	if entry.characters and userid and not can_use(name, player_from_id(userid)) then
-		return false
-	end
-	if entry.test ~= nil then
-		return legacy.Test(entry, name, userid)
-	end
-	return skins.Owned(name, userid)
-end
-legacy.Validate = validate
-legacy.CanUse = can_use
-
 local function get_mod_skins()
 	local result = {}
 	for name, entry in pairs(entries) do
-		if entry.test ~= false then
-			result[name] = entry.test or (entry.owned and validate) or true
+		if not entry.removed then
+			result[name] = entry.test or (entry.owned and legacy.Validate) or true
 		end
 	end
 	return result
@@ -63,7 +48,7 @@ end
 
 local function set_exclusive(name, characters)
 	local entry = entries[name]
-	if entry and entry.test == nil then
+	if entry and not entry.legacy then
 		return
 	end
 	local allowed
@@ -84,52 +69,69 @@ end
 
 local function remove(name)
 	local entry = entries[name]
-	if entry and entry.test ~= nil then
+	if entry and entry.legacy then
 		-- Keep the indexed slot, just as 4.x kept PREFAB_SKINS intact.
-		entry.test = false
+		entry.removed = true
+		entry.test = nil
 		entry.characters = nil
 	end
 	pending[name] = nil
 end
 
-local function add(mod_env, name, test)
-	if official[name] then
-		return
+local function check(modname, name)
+	if not runtime.IsName(name) then
+		GLOBAL.error(modname .. ": expected a non-empty skin name")
 	end
 	local entry = entries[name]
-	if not entry then
-		legacy.AddLoose(mod_env, name, test or true)
-		entries[name].characters = pending[name]
-		pending[name] = nil
-	elseif entry.test ~= nil then
-		entry.test = test or true
-	else
-		GLOBAL.error(name .. " already registered by " .. entry.modname .. "; requested by " .. mod_env.modname)
+	if entry and not entry.legacy then
+		GLOBAL.error(name .. " already registered by " .. entry.modname .. "; requested by " .. modname)
 	end
 end
 
+local function add(mod_env, name, test)
+	if not official[name] then
+		check(mod_env.modname, name)
+		local entry = legacy.Grant(mod_env.modname, name, test)
+		if pending[name] then
+			entry.characters = pending[name]
+			pending[name] = nil
+		end
+	end
+end
+
+local function skin_name(value)
+	return type(value) == "table" and value.name or value
+end
+
 local function add_group(mod_env, data)
+	local modname = mod_env.modname
+	-- A conflict in a later group must not mutate earlier grants or indices.
 	for base, list in pairs(data) do
-		local batch, seen = {}, {}
+		if not runtime.IsName(base) or not runtime.IsArray(list) or entries[base] then
+			GLOBAL.error(modname .. ": invalid skin group for " .. GLOBAL.tostring(base))
+		end
 		for _, value in ipairs(list) do
-			local name = type(value) == "table" and value.name or value
-			local entry = entries[name]
-			if not seen[name] and not official[name] and not (entry and entry.test ~= nil and entry.base == base) then
-				batch[#batch + 1] = { name = name }
-				seen[name] = true
+			local name = skin_name(value)
+			check(modname, name)
+			if data[name] or skins.HasSkins(name) then
+				GLOBAL.error(modname .. ": skin name also used as a base: " .. name)
 			end
 		end
-		if #batch > 0 then
-			skins.bound.Register(mod_env, base, batch, legacy)
-		end
+	end
+	for base, list in pairs(data) do
+		local batch, seen = {}, {}
 		local character = table.contains(GLOBAL.GetActiveCharacterList(), base)
 		for _, value in ipairs(list) do
-			local record = type(value) == "table" and value
-			local name = record and record.name or value
+			local name = skin_name(value)
 			if not official[name] then
-				entries[name].test = record and record.test_fn or true
+				local record = type(value) == "table" and value or nil
+				legacy.Grant(modname, name, record and record.test_fn, base)
 				pending[name] = nil
 				set_exclusive(name, record and record.exclusive_char)
+				if not seen[name] and not (GLOBAL.PREFAB_SKINS[base] and table.contains(GLOBAL.PREFAB_SKINS[base], name)) then
+					batch[#batch + 1] = name
+					seen[name] = true
+				end
 				if character and name ~= base .. "_none" then
 					affinity[base] = affinity[base] or {}
 					if not table.contains(affinity[base], name) then
@@ -138,6 +140,7 @@ local function add_group(mod_env, data)
 				end
 			end
 		end
+		legacy.IndexGroup(base, batch, modname)
 	end
 end
 
@@ -146,10 +149,10 @@ function BindSkinHandler(mod_env, bind)
 		GetModSkins = get_mod_skins,
 		AddModSkin = bind(mod_env, add),
 		RemoveModSkin = remove,
-		IsModSkin = validate,
-		IsValidModSkin = validate,
-		ValidateModSkin = validate,
-		GetPlayerFromID = player_from_id,
+		IsModSkin = legacy.Validate,
+		IsValidModSkin = legacy.Validate,
+		ValidateModSkin = legacy.Validate,
+		GetPlayerFromID = legacy.Player,
 		SetCharacterExclusiveSkin = set_exclusive,
 		DoesCharacterHaveSkin = can_use,
 		DoesCharacterHasSkin = can_use,

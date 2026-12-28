@@ -5,19 +5,36 @@ local skins = {}
 local declarations = {}
 local groups = {}
 local ordered = {}
--- 4.99: the injected adapter uses the same declarations. A legacy entry's
--- test is true, a (skin, userid) predicate, or false after RemoveModSkin.
-local legacy = { declarations = declarations }
+-- 4.99 grants can precede both the index and the prefab, or be clothing
+-- with no prefab at all. Never cache the result across prefab reloads.
+local legacy = { declarations = declarations, protected = {} }
 skins.legacy = legacy
-
-local function IsManaged(name)
-	local entry = declarations[name]
-	return entry ~= nil and entry.base ~= nil and entry.test ~= false
-end
 
 local function Base(name)
 	local entry = declarations[name]
+	if entry and (not entry.base or entry.bases) then
+		local skin = Prefabs[name]
+		if skin and skin.is_skin and (not entry.bases or entry.bases[skin.base_prefab]) then
+			return skin.base_prefab
+		end
+	end
 	return entry and entry.base
+end
+
+local function IsManaged(name)
+	local entry = declarations[name]
+	return entry ~= nil and not entry.removed and Base(name) ~= nil
+end
+
+local function MatchesBase(name, base)
+	local entry = declarations[name]
+	return entry ~= nil and (Base(name) == base or (entry.bases and entry.bases[base] == true))
+end
+
+-- Only legacy grants for mod products retain 4.x gameplay unlocks.
+function skins.CosmeticOnly(name)
+	local entry = declarations[name]
+	return entry ~= nil and not entry.removed and (not entry.legacy or legacy.protected[Base(name)] == true or entry.protected)
 end
 
 -- Keep network slots in byte order across locales and game builds.
@@ -33,13 +50,19 @@ local function GroupBefore(a, b)
 	return #x < #y
 end
 
-local function IndexGroup(base, names)
+local function IndexGroup(base, names, modname)
 	local list = PREFAB_SKINS[base] or {}
 	local ids = PREFAB_SKINS_IDS[base] or {}
-	local batches = groups[base] or {}
+	local batches = groups[base] or { modname = modname, sortable = {} }
 	groups[base] = batches
 	PREFAB_SKINS[base] = list
 	PREFAB_SKINS_IDS[base] = ids
+	if #names == 0 then
+		return
+	end
+	for _, name in ipairs(names) do
+		batches.sortable[name] = true
+	end
 	batches[#batches + 1] = names
 	table.sort(batches, GroupBefore)
 
@@ -47,7 +70,7 @@ local function IndexGroup(base, names)
 	local slot = 1
 	for _, batch in ipairs(batches) do
 		for _, name in ipairs(batch) do
-			while list[slot] and Base(list[slot]) ~= base do
+			while list[slot] and not batches.sortable[list[slot]] do
 				slot = slot + 1
 			end
 			list[slot] = name
@@ -57,9 +80,8 @@ local function IndexGroup(base, names)
 	end
 end
 
-local function BaseOwner(base)
-	local first_batch = groups[base][1]
-	return declarations[first_batch[1]].modname
+local function IsCharacter(base)
+	return table.contains(DST_CHARACTERLIST, base) or table.contains(MODCHARACTERLIST, base)
 end
 
 -- Resource registration can replace either prefab without reloading this
@@ -69,7 +91,7 @@ local function Definition(name, report)
 		return nil
 	end
 	local entry = declarations[name]
-	local base = entry.base
+	local base = Base(name)
 	local skin = Prefabs[name]
 	local reason
 	if not Prefabs[base] then
@@ -80,11 +102,17 @@ local function Definition(name, report)
 		reason = "expected is_skin"
 	elseif skin.base_prefab ~= base then
 		reason = "wrong base_prefab: " .. tostring(skin.base_prefab)
-	elseif table.contains(DST_CHARACTERLIST, base) or table.contains(MODCHARACTERLIST, base) then
+	elseif IsCharacter(base) then
 		if skin.type ~= "base" then
 			reason = "expected type 'base'"
 		elseif type(skin.skins) ~= "table" or not runtime.IsName(skin.skins.normal_skin) then
 			reason = "expected non-empty skins.normal_skin"
+		end
+	elseif entry.legacy and skin.type == "base" and not skin.skins then
+		-- CreatePrefabSkin defaults a missing type to "base". Don't edit the prefab.
+		if not entry.warned then
+			print(("[%s] Legacy item skin '%s' for '%s': specify type 'item' before migration"):format(entry.modname, name, base))
+			entry.warned = true
 		end
 	elseif skin.type ~= "item" then
 		reason = "expected type 'item'"
@@ -100,39 +128,81 @@ local function Definition(name, report)
 	end
 end
 
-function legacy.Test(entry, name, userid)
-	if type(entry.test) == "function" then
-		return runtime.Callback(entry.modname, name, entry.test, name, userid)
+function skins.ItemDefinition(name)
+	local skin = Definition(name)
+	if skin and (skin.type == "item" or not IsCharacter(skin.base_prefab)) then
+		return skin
 	end
-	return entry.test
+end
+
+-- ValidateModSkin forwards every legacy result; only ownership queries
+-- reduce the first one to a boolean.
+local function LegacyTest(entry, name, userid)
+	if entry.test then
+		return runtime.Callback(entry.test_modname, name, entry.test, name, userid)
+	end
+	return true
 end
 
 local function Owned(name, userid)
 	local entry = declarations[name]
-	if entry and entry.test ~= nil then
-		return not not legacy.Test(entry, name, userid)
+	if not entry or entry.removed then
+		return false
 	end
-	return entry ~= nil and (entry.owned == nil or runtime.Callback(entry.modname, name, entry.owned, userid) == true)
+	if entry.legacy then
+		return not not LegacyTest(entry, name, userid)
+	end
+	return entry.owned == nil or runtime.Callback(entry.modname, name, entry.owned, userid) == true
+end
+
+function legacy.Player(id)
+	if type(id) == "table" then
+		return id.prefab and id or nil
+	end
+	return spawn.Player(id)
+end
+
+function legacy.Validate(name, userid)
+	local entry = declarations[name]
+	if not entry or entry.removed then
+		return nil
+	end
+	if entry.characters and userid then
+		local player = legacy.Player(userid)
+		if player and not entry.characters[player.prefab] then
+			return false
+		end
+	end
+	if entry.legacy then
+		return LegacyTest(entry, name, userid)
+	end
+	return Owned(name, userid)
 end
 
 local function Allowed(name, userid, character)
+	local entry = declarations[name]
 	local event = SKINS_EVENTLOCK[name]
-	if declarations[name].test then
-		return legacy.CanUse(name, character) and not not legacy.Validate(name, userid)
+	if PREFAB_SKINS_SHOULD_NOT_SELECT[name] or (event and not IsSpecialEventActive(event)) then
+		return false
 	end
-	local characters = declarations[name].characters
-	return not PREFAB_SKINS_SHOULD_NOT_SELECT[name] and (not event or IsSpecialEventActive(event)) and (not characters or characters[character] == true) and Owned(name, userid)
+	if entry.legacy then
+		return (not character or not entry.characters or entry.characters[character] == true) and not not legacy.Validate(name, userid)
+	end
+	return (not entry.characters or entry.characters[character] == true) and Owned(name, userid)
 end
 
 local function CanApply(name, base, userid, character)
-	return Definition(name) ~= nil and Base(name) == base and Allowed(name, userid, character)
+	return Definition(name) ~= nil and MatchesBase(name, base) and Allowed(name, userid, character)
 end
 
+-- nil delegates to vanilla, including denied or removed legacy grants.
 local function InInventory(name, userid)
-	if declarations[name].test ~= nil then
-		return legacy.Validate(name, userid)
+	local entry = declarations[name]
+	if entry and entry.legacy then
+		return legacy.Validate(name, userid) and true or nil
+	elseif entry then
+		return Owned(name, userid)
 	end
-	return Owned(name, userid)
 end
 
 local function AddOwned(items, ...)
@@ -155,12 +225,11 @@ local function InstallInventory()
 	InventoryProxy.CheckOwnership = function(...)
 		local name = select(2, ...)
 		local entry = declarations[name]
-		if entry and entry.test ~= nil then
-			if legacy.Validate(name) then
-				return true
+		if entry then
+			local result = InInventory(name, not entry.legacy and TheNet:GetUserID() or nil)
+			if result ~= nil then
+				return result
 			end
-		elseif entry then
-			return Owned(name, TheNet:GetUserID())
 		end
 		return check(...)
 	end
@@ -168,13 +237,9 @@ local function InstallInventory()
 	local client = InventoryProxy.CheckClientOwnership
 	InventoryProxy.CheckClientOwnership = function(...)
 		local _, userid, name = ...
-		local entry = declarations[name]
-		if entry and entry.test ~= nil then
-			if legacy.Validate(name, userid) then
-				return true
-			end
-		elseif entry then
-			return Owned(name, userid)
+		local result = InInventory(name, userid)
+		if result ~= nil then
+			return result
 		end
 		return client(...)
 	end
@@ -186,24 +251,14 @@ local function InstallInventory()
 		local entry = declarations[name]
 		if IsManaged(name) and not Definition(name) then
 			return false, 0
-		elseif entry and entry.test ~= nil then
-			if legacy.Validate(name, TheNet:GetUserID()) then
-				return true, -2333
-			end
 		elseif entry then
-			return Owned(name, TheNet:GetUserID()), 0
+			local result = InInventory(name, TheNet:GetUserID())
+			if result ~= nil then
+				return result, entry.legacy and -2333 or 0
+			end
 		end
 		return latest(...)
 	end
-end
-
--- AddModSkin can register clothing without a prefab or dependency index.
-function legacy.AddLoose(mod_env, name, test)
-	if #ordered == 0 then
-		InstallInventory()
-	end
-	ordered[#ordered + 1] = name
-	declarations[name] = { modname = mod_env.modname, test = test }
 end
 
 local function ValidateAll()
@@ -212,21 +267,51 @@ local function ValidateAll()
 	end
 end
 
-local function InstallSpawn()
-	spawn.Install(skins, Allowed)
-end
-
 local function Install()
 	if #ordered == 0 then
 		InstallInventory()
+		require("glassicapi/internal/skinplayers")(skins)
+		runtime.Env().AddSimPostInit(ValidateAll)
+		spawn.Install(skins, Allowed)
+		require("glassicapi/internal/skincrafting")(skins)
 	end
-	require("glassicapi/internal/skinplayers")(skins)
-	runtime.Env().AddSimPostInit(ValidateAll)
-	InstallSpawn()
-	require("glassicapi/internal/skincrafting")(skins)
 end
 
-local function Register(mod_env, base, entries, source)
+function legacy.Grant(modname, name, test, base)
+	local entry = declarations[name]
+	if not entry then
+		Install()
+		entry = { modname = modname, legacy = true }
+		declarations[name] = entry
+		ordered[#ordered + 1] = name
+	end
+	entry.test = type(test) == "function" and test or nil
+	entry.test_modname = modname
+	entry.removed = nil
+	if base then
+		if entry.base and entry.base ~= base then
+			entry.bases = entry.bases or { [entry.base] = true }
+			entry.bases[base] = true
+		else
+			entry.base = base
+		end
+		if legacy.protected[base] then
+			entry.protected = true
+		end
+	end
+	return entry
+end
+
+function legacy.IndexGroup(base, names, modname)
+	IndexGroup(base, names, modname)
+	-- Old callers can supply slots before the reverse index exists.
+	local ids = PREFAB_SKINS_IDS[base]
+	for slot, name in ipairs(PREFAB_SKINS[base]) do
+		ids[name] = slot
+	end
+end
+
+local function Register(mod_env, base, entries)
 	local modname = mod_env.modname
 	local function Invalid(reason)
 		error(("Skins.Register by %s for %s: %s"):format(modname, tostring(base), reason))
@@ -251,10 +336,10 @@ local function Register(mod_env, base, entries, source)
 		local name = entry.name
 		if pending[name] or name == base then
 			Conflict(name, modname)
-		elseif declarations[name] and (source ~= legacy or declarations[name].base or declarations[name].modname ~= modname) then
+		elseif declarations[name] then
 			Conflict(name, declarations[name].modname)
 		elseif groups[name] then
-			Conflict(name, BaseOwner(name))
+			Conflict(name, groups[name].modname)
 		elseif IsItemId(name) or PREFAB_SKINS[name] or PREFAB_SKINS_IDS[name] then
 			Conflict(name, "vanilla or external item/prefab")
 		end
@@ -296,21 +381,17 @@ local function Register(mod_env, base, entries, source)
 		end
 	end
 
-	if next(groups) == nil then
-		Install()
-	end
+	Install()
 	for _, name in ipairs(names) do
-		-- An old AddModSkin grant can acquire a base via AddModSkins.
-		if not declarations[name] then
-			ordered[#ordered + 1] = name
-		end
+		ordered[#ordered + 1] = name
 		declarations[name] = pending[name]
 	end
-	IndexGroup(base, names)
+	IndexGroup(base, names, modname)
 end
 
 skins.IsManaged = IsManaged
 skins.Base = Base
+skins.MatchesBase = MatchesBase
 skins.Definition = Definition
 skins.Owned = Owned
 skins.CanApply = CanApply

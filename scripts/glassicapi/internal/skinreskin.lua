@@ -91,8 +91,8 @@ local function InstallTool(skins)
 		end
 	end
 	-- In 4.99 the library already has a tool PostInit for old mod characters.
-	if skins.legacy.tool then
-		skins.legacy.tool(PostInit)
+	if skins.legacy.hasTool then
+		skins.legacy.PostInitTool = PostInit
 	else
 		runtime.Env().AddPrefabPostInit("reskin_tool", PostInit)
 	end
@@ -115,13 +115,14 @@ return function(skins)
 		-- A failed native reskin may already have cleared the old skin. Check
 		-- before calling, including when the tool runs its delayed task.
 		local target = Ents[guid]
-		local skin = skins.Definition(name)
-		if not target or not skin or skin.type ~= "item" or skin.base_prefab ~= target.prefab then
+		if not target or not skins.ItemDefinition(name) or not skins.MatchesBase(name, target.prefab) then
 			return
 		end
 		-- Hull:LoadPostPass restores an existing plank with its stored id.
-		-- A shard reskin instead includes the originating session.
-		if id == nil or userid ~= nil or session ~= nil then
+		-- ReskinWorldMigrator mirrors an already applied theme. The remote
+		-- shard receives the source session, not the player or character.
+		local mirror = session ~= nil and userid == nil and target.components.worldmigrator
+		if not mirror and (id == nil or userid ~= nil or session ~= nil) then
 			local player = spawn.Player(userid)
 			if not skins.CanApply(name, target.prefab, userid, player and player.prefab) or not Accepts(target, player, name) then
 				return
