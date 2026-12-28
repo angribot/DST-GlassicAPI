@@ -18,6 +18,10 @@ changelog = zheng(
 - Skins.Register 与旧皮肤接口共享索引，新皮肤可分别设置拥有资格和适用角色，不自动解锁配方
 - Strings 提供字符串合并和翻译加载，调试与翻译工具可分别通过 glassicapi/upvalue 和 glassicapi/tools/translation 引入
 - 修复开启模组初始化日志时旧动作和预制物回调注册失败的问题
+- 旧皮肤接口沿用已有索引和模组配方解锁资格，兼容省略物品类型的旧定义
+- 保留原版升级和附属实体继承的物品外观，同步分片间的洞穴换肤
+- 动态动作选态和旧皮肤授权回调报错时显示注册该函数的模组
+- 旧 AddTech 复用重复声明的科技，过晚声明加成时提示同步限制
 ]],
 	[[
 - 4.99 supports both the legacy GlassicAPI and require("glassicapi").ForMod(env). Version 5.0 removes the legacy API
@@ -27,6 +31,10 @@ changelog = zheng(
 - Skins.Register shares indices with the legacy skin API. New skins separate ownership from character restrictions and do not unlock recipes automatically
 - Strings merges strings and loads translations. Require glassicapi/upvalue and glassicapi/tools/translation separately for development tools
 - Fix legacy action and prefab callback registration failures when mod initialization logging is enabled
+- Preserve existing indices and mod recipe unlocks for legacy skins, including item definitions that omit the type
+- Preserve item appearances inherited by vanilla upgrades and attached effects, and mirror cave skins across shards
+- Identify the mod that registers a failing dynamic action state selector or legacy skin ownership callback
+- Reuse duplicate legacy AddTech declarations and warn about missing bonus synchronization on late registration
 ]]
 )
 description = zheng("版本: ", "Version: ")
