@@ -6,11 +6,15 @@ local function zheng(zh, en)
 	return LOC[locale] or en
 end
 
-version = "4.99"
+version = "4.99.1"
 name = "Glassic API"
 author = zheng("鸭子乐园", "Ducklantis")
 changelog = zheng(
 	[[
+- 使用 Mods In Menu 时，珍宝柜无需加载角色实体即可显示并保留模组角色的皮肤选择
+- 在 modclientmain.lua 中，请先用 Skins.Register 登记皮肤，再调用 AddModCharacter，以免默认皮肤名称冲突
+
+最近更新：
 - 4.99 同时支持旧 GlassicAPI 接口和 require("glassicapi").ForMod(env)，旧接口在 5.0 移除
 - 在 modmain.lua 中绑定新接口前，请确保库已启用且优先级严格高于调用模组
 - Assets 从调用模组的目录加载本地资源，Actions 按调用模组注册独立动作
@@ -32,6 +36,10 @@ changelog = zheng(
 - 旧 AddTech 复用重复声明的科技，过晚声明加成时提示同步限制
 ]],
 	[[
+- With Mods In Menu, the Curio Cabinet shows and preserves mod character skin selections without loading the playable prefab
+- Call Skins.Register before AddModCharacter in modclientmain.lua to avoid a default skin ID conflict
+
+Recent Changes:
 - 4.99 supports both the legacy GlassicAPI and require("glassicapi").ForMod(env). Version 5.0 removes the legacy API
 - Before binding the new API in modmain.lua, enable the library with strictly higher priority than the calling mod
 - Assets loads local files from the calling mod's directory and Actions registers distinct actions under that mod

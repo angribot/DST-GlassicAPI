@@ -128,15 +128,20 @@ end
 
 -- Resource registration can replace either prefab without reloading this
 -- module. Use the live definitions, including characters registered after us.
-local function Definition(name, report)
+local function Definition(name, report, preview)
 	if not IsManaged(name) then
 		return nil
 	end
 	local entry = declarations[name]
 	local base = Base(name)
+	local character = IsCharacter(base)
+	-- The Curio Cabinet loads character skins without their playable prefabs.
+	if preview and not character then
+		return nil
+	end
 	local skin = Prefabs[name]
 	local reason
-	if not Prefabs[base] then
+	if not preview and not Prefabs[base] then
 		reason = "missing base prefab"
 	elseif not skin then
 		reason = "missing skin prefab"
@@ -144,7 +149,7 @@ local function Definition(name, report)
 		reason = "expected is_skin"
 	elseif skin.base_prefab ~= base then
 		reason = "wrong base_prefab: " .. tostring(skin.base_prefab)
-	elseif IsCharacter(base) then
+	elseif character then
 		-- AddModCharacter may run after declaration but before the wardrobe
 		-- first asks for bases, even before SimPostInit.
 		if PREFAB_SKINS_IDS[base] and PREFAB_SKINS_IDS[base][name] then
@@ -202,24 +207,35 @@ local function CanApply(name, base, userid, character)
 	return Definition(name) ~= nil and MatchesBase(name, base) and Allowed(name, userid, character)
 end
 
+local function CanPreview(name, character, userid)
+	return Base(name) == character and Definition(name, false, true) ~= nil and Allowed(name, userid, character)
+end
+
 local function ValidateAll()
 	for _, name in ipairs(ordered) do
 		Definition(name, true)
 	end
 end
 
+local function Install()
+	require("glassicapi/internal/skininventory").Install(ordered, skins)
+	if IsInFrontEnd() then
+		return require("glassicapi/internal/skinselection")(skins, CanPreview)
+	end
+	local players = require("glassicapi/internal/skinplayers")
+	players.Install(skins)
+	require("glassicapi/internal/skinreskin").Install(skins)
+	if not TheNet:IsDedicated() then
+		require("glassicapi/internal/skinselection")(skins, CanApply, players.StartingItems)
+	end
+	runtime.Env().AddSimPostInit(ValidateAll)
+	spawn.Install(skins, Allowed)
+	require("glassicapi/internal/skincrafting")(skins)
+end
+
 local function Record(name, entry)
 	if #ordered == 0 then
-		require("glassicapi/internal/skininventory").Install(ordered, skins)
-		local players = require("glassicapi/internal/skinplayers")
-		players.Install(skins)
-		require("glassicapi/internal/skinreskin").Install(skins)
-		if not TheNet:IsDedicated() then
-			require("glassicapi/internal/skinselection")(skins, players.StartingItems)
-		end
-		runtime.Env().AddSimPostInit(ValidateAll)
-		spawn.Install(skins, Allowed)
-		require("glassicapi/internal/skincrafting")(skins)
+		Install()
 	end
 	declarations[name] = entry
 	ordered[#ordered + 1] = name
