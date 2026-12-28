@@ -192,11 +192,6 @@ function standard:Inventory(name, userid)
 	return self:Test(name, userid), 0
 end
 
-local function Owned(name, userid)
-	local entry = ActiveEntry(name)
-	return entry ~= nil and not not entry:Test(name, userid)
-end
-
 local function Allowed(name, userid, character)
 	local entry = declarations[name]
 	local event = SKINS_EVENTLOCK[name]
@@ -326,7 +321,6 @@ end
 skins.shared = {
 	IsManaged = IsManaged,
 	Base = Base,
-	Owned = Owned,
 	CanApply = CanApply,
 	BasicInitFn = presentation.BasicInitFn,
 	UpdateFloaterAnim = presentation.UpdateFloaterAnim,
