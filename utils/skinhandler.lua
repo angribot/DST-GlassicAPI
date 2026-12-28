@@ -1,390 +1,264 @@
-GLOBAL.setfenv(1, GLOBAL)
+-- Injected 4.x interface only. Prefab declarations, lookups and hooks belong
+-- to the same registry as require("glassicapi").Skins. Only the old API can
+-- mutate its own policies or grant inventory items without a base prefab.
+local skins = require("glassicapi/internal/skins")
+local runtime = require("glassicapi/internal/runtime")
+local spawn = require("glassicapi/internal/skinspawn")
+-- Only 4.x CheckOwnership calls predicates without a user ID. The latest
+-- and full inventory queries still use the local user.
+local legacy = { anonymous_local = true }
+legacy.__index = legacy
+local vanilla_unlocks = {}
+local entries = skins.declarations
+local official = {}
+local pending = {}
+local pairs, ipairs, type = GLOBAL.pairs, GLOBAL.ipairs, GLOBAL.type
 
-local SKIN_AFFINITY_INFO = require("skin_affinity_info")
-local ALL_MOD_SKINS = {}
-local HEADSKIN_CHARACTERS = {}
-local OVERRIDE_RARITY_DATA = {}
-local CHARACTER_EXCLUSIVE_SKINS = {}
-local OFFICIAL_PREFAB_SKINS = {}
-
-for _, skins in pairs(PREFAB_SKINS) do
-	for _, skin in pairs(skins) do
-		OFFICIAL_PREFAB_SKINS[skin] = true
+for _, list in pairs(GLOBAL.PREFAB_SKINS) do
+	for _, name in pairs(list) do
+		official[name] = true
 	end
 end
 
-local function get_player_from_id(id)
-	if type(id) == "table" then -- If it's an entity
-		return id.prefab and id or nil
+-- Vanilla builds its recipes before LoadMods. An old grant may still
+-- unlock a mod product, but must not satisfy a vanilla entitlement.
+for _, recipe in pairs(GLOBAL.AllRecipes) do
+	if recipe.unlocks_from_skin then
+		vanilla_unlocks[recipe.product] = true
 	end
-	for _, player in ipairs(AllPlayers) do
-		if player.userid == id then
-			return player
+end
+
+-- A grant can precede the prefab or cover several indexed bases. Resolve
+-- against the live prefab each time, including after asset reloads.
+function legacy.Base(entry, name)
+	if not entry.base or entry.bases then
+		local skin = GLOBAL.Prefabs[name]
+		if skin and skin.is_skin and (not entry.bases or entry.bases[skin.base_prefab]) then
+			return skin.base_prefab
 		end
 	end
+	return entry.base
 end
 
-local function get_mod_skins()
-	return shallowcopy(ALL_MOD_SKINS)
+function legacy:MatchesBase(base, name)
+	return self:Base(name) == base or (self.bases and self.bases[base] == true)
 end
 
-local function add_mod_skin(skin, test_fn)
-	if OFFICIAL_PREFAB_SKINS[skin] then
-		return
+function legacy.AcceptItemType(entry, skin, name, base)
+	if skin.type == "item" then
+		return true
 	end
-	ALL_MOD_SKINS[skin] = test_fn or true
-end
-
-local function remove_mod_skin(skin)
-	ALL_MOD_SKINS[skin] = nil
-	CHARACTER_EXCLUSIVE_SKINS[skin] = nil
-end
-
-local function validate_mod_skin(skin, userid)
-	local characters = CHARACTER_EXCLUSIVE_SKINS[skin]
-	if characters then
-		local player = userid and get_player_from_id(userid) or nil
-		if player and not table.contains(characters, player.prefab) then
-			return false
-		end
+	-- CreatePrefabSkin defaults an omitted type to "base".
+	if skin.type ~= "base" or skin.skins then
+		return false
 	end
-	return FunctionOrValue(ALL_MOD_SKINS[skin], skin, userid)
+	if not entry.warned then
+		GLOBAL.print(("[%s] Legacy item skin '%s' for '%s': specify type 'item' before migration"):format(entry.modname, name, base))
+		entry.warned = true
+	end
+	return true
 end
 
-local function set_character_exlusive_skin(skin, characters)
-	CHARACTER_EXCLUSIVE_SKINS[skin] = type(characters) == "string" and { characters } or characters
-end
-
-local function does_character_have_skin(skin, character)
-	local characters = CHARACTER_EXCLUSIVE_SKINS[skin]
+local function can_use(name, character)
+	local entry = entries[name]
+	local characters = entry and entry.characters or pending[name]
 	if characters then
 		character = type(character) == "table" and character.prefab or character
 		if character then
-			return table.contains(characters, character)
+			return characters[character] == true
 		end
 	end
 	return true
 end
 
--- Skin index for networking between server and clients
-local function index_skin_ids(prefab)
-	PREFAB_SKINS_IDS[prefab] = {}
-	for index, skin in pairs(PREFAB_SKINS[prefab] or {}) do
-		PREFAB_SKINS_IDS[prefab][skin] = index
+local function player_from_id(id)
+	if type(id) == "table" then
+		return id.prefab and id or nil
+	end
+	return spawn.Player(id)
+end
+
+-- Keep all predicate results for ValidateModSkin. Inventory checks use
+-- just the first value and defer to vanilla when the grant doesn't apply.
+function legacy.Test(entry, name, userid)
+	if entry.test then
+		return runtime.Callback(entry.test_modname, name, entry.test, name, userid)
+	end
+	return true
+end
+
+local function validate_entry(entry, name, userid)
+	if entry.characters and userid and not can_use(name, player_from_id(userid)) then
+		return false
+	end
+	return entry:Test(name, userid)
+end
+
+local function validate(name, userid)
+	local entry = skins.ActiveEntry(name)
+	if not entry then
+		return nil
+	end
+	return validate_entry(entry, name, userid)
+end
+
+function legacy.CosmeticOnly(entry, name)
+	return entry.protected or vanilla_unlocks[entry:Base(name)] == true
+end
+
+function legacy.Allowed(entry, name, userid, character)
+	return can_use(name, character) and not not validate_entry(entry, name, userid)
+end
+
+function legacy.Inventory(entry, name, userid)
+	if validate_entry(entry, name, userid) then
+		return true, -2333
 	end
 end
 
-local get_full_inventory = InventoryProxy.GetFullInventory
-InventoryProxy.GetFullInventory = function(...)
-	local items = get_full_inventory(...)
-	local userid = TheNet:GetUserID()
-	for skin_name in pairs(ALL_MOD_SKINS) do
-		if validate_mod_skin(skin_name, userid) then
-			table.insert(items, {
-				item_type = skin_name,
-				modified_time = 0,
-				item_id = "1",
-			})
+local function grant(modname, name, test, base)
+	local entry = entries[name]
+	if not entry then
+		entry = GLOBAL.setmetatable({ modname = modname }, legacy)
+		skins.Record(name, entry)
+	end
+	entry.test = type(test) == "function" and test or nil
+	entry.test_modname = modname
+	entry.removed = nil
+	if base then
+		if entry.base and entry.base ~= base then
+			entry.bases = entry.bases or { [entry.base] = true }
+			entry.bases[base] = true
+		else
+			entry.base = base
+		end
+		if vanilla_unlocks[base] then
+			entry.protected = true
 		end
 	end
-	return items
+	return entry
 end
 
-local check_ownership = InventoryProxy.CheckOwnership
-InventoryProxy.CheckOwnership = function(self, skin, ...)
-	if validate_mod_skin(skin) then
-		return true
-	end
-	return check_ownership(self, skin, ...)
-end
-
-local check_client_ownership = InventoryProxy.CheckClientOwnership
-InventoryProxy.CheckClientOwnership = function(self, userid, skin, ...)
-	if validate_mod_skin(skin, userid) then
-		return true
-	end
-	return check_client_ownership(self, userid, skin, ...)
-end
-
-local check_ownership_get_latest = InventoryProxy.CheckOwnershipGetLatest
-InventoryProxy.CheckOwnershipGetLatest = function(self, item_type, ...)
-	if validate_mod_skin(item_type, TheNet:GetUserID()) then
-		return true, -2333 -- :nope:
-	end
-	return check_ownership_get_latest(self, item_type, ...)
-end
-
--- Weak values: Ents holds each entity until OnRemoveEntity, after which the entry is
--- collected with the entity, so no per-entity "onremove" listener is needed.
-local anim_state_to_entity = setmetatable({}, { __mode = "v" })
-
-local add_anim_state = Entity.AddAnimState
-function Entity:AddAnimState(...)
-	local anim_state = add_anim_state(self, ...)
-	anim_state_to_entity[anim_state] = Ents[self:GetGUID()]
-	return anim_state
-end
-
-local get_skin_build = AnimState.GetSkinBuild
-function AnimState:GetSkinBuild(...)
-	local inst = anim_state_to_entity[self]
-	local skin_build = get_skin_build(self, ...)
-	return (skin_build ~= "" and skin_build) or (inst and inst:GetSkinBuild()) or ""
-end
-
-local function generate_skin_id(name)
-	if type(name) == "string" then
-		local res = 0x1505
-		local sid = TheWorld.meta.session_identifier
-		local str = name .. sid
-		for i = 1, #str do
-			res = ((res * 0x21) % 0x80000000) + string.byte(str, i)
-		end
-		return res
-	end
-end
-
-local function init_mod_skin(ent, skin, skin_custom, force_init)
-	local needs_init = force_init or ent.skinname ~= skin
-
-	ent.skinname = skin
-	ent.skin_id = generate_skin_id(skin)
-
-	-- The engine runs Prefabs[skin].init_fn(ent, skin_custom) when it applies a
-	-- skin (SpawnPrefab with a skin_id, or a successful ReskinEntity). SpawnPrefab
-	-- without a skin_id is not applied by the engine, so those skins still need
-	-- to be initialized here.
-	if needs_init then
-		local init_fn = Prefabs[skin].init_fn
-		if init_fn then
-			init_fn(ent, skin_custom)
+local function get_mod_skins()
+	local result = {}
+	for name, entry in pairs(entries) do
+		if not entry.removed then
+			result[name] = entry.test or (entry.owned and validate) or true
 		end
 	end
+	return result
 end
 
-local spawn_prefab = SpawnPrefab
-SpawnPrefab = function(name, skin, skin_id, creator, ...)
-	local ent = spawn_prefab(name, skin, skin_id, creator, ...)
-	if validate_mod_skin(skin, creator) then
-		init_mod_skin(ent, skin, ...)
+local function set_exclusive(name, characters)
+	local entry = entries[name]
+	if entry and GLOBAL.getmetatable(entry) ~= legacy then
+		return
 	end
-	return ent
-end
-
-local function finish_reskin_entity(ent, targetskinname, reskinname, userid, ...)
-	-- Execute mod skin init_fn. Reskinning to the same skin is forced because a
-	-- rejected ReskinEntity may already have run the old skin's clear_fn.
-	if validate_mod_skin(reskinname, userid) then
-		init_mod_skin(ent, reskinname, nil, targetskinname == reskinname)
+	local allowed
+	if type(characters) == "string" then
+		allowed = { [characters] = true }
+	elseif characters then
+		allowed = skins.CharacterSet(characters)
 	end
-	return ...
-end
-
-local reskin_entity = Sim.ReskinEntity
-Sim.ReskinEntity = function(self, guid, targetskinname, reskinname, skin_id, userid, ...)
-	local ent = Ents[guid]
-	return finish_reskin_entity(ent, targetskinname, reskinname, userid, reskin_entity(self, guid, targetskinname, reskinname, skin_id, userid, ...))
-end
-
-local function restore_character_list(added_characters, ...)
-	for i = #DST_CHARACTERLIST, 1, -1 do
-		if added_characters[DST_CHARACTERLIST[i]] then
-			table.remove(DST_CHARACTERLIST, i)
-		end
-	end
-	return ...
-end
-
-local function apply_temp_character(base_fn, ...)
-	if IsTableEmpty(HEADSKIN_CHARACTERS) then
-		return base_fn(...)
-	end
-	local added_characters = {}
-	for character in pairs(HEADSKIN_CHARACTERS) do
-		if not table.contains(DST_CHARACTERLIST, character) then
-			table.insert(DST_CHARACTERLIST, character)
-			added_characters[character] = true
-		end
-	end
-	return restore_character_list(added_characters, base_fn(...))
-end
-
--- Drop skinnable starting items whose skins are all exclusive to other characters.
-local function filter_starting_items(items, char)
-	local filtered = {}
-	for _, item in ipairs(items) do
-		local keep = true
-		local prefab_skins = PREFAB_SKINS[item]
-		if prefab_skins then
-			keep = false
-			for _, skin in ipairs(prefab_skins) do
-				if does_character_have_skin(skin, char) then
-					keep = true
-					break
-				end
-			end
-		end
-		if keep then
-			table.insert(filtered, item)
-		end
-	end
-	return filtered
-end
-
-local function restore_inv_item_list(get_starting_items, ...)
-	GetUniquePotentialCharacterStartingInventoryItems = get_starting_items
-	return ...
-end
-
--- Temporarily wrap GetUniquePotentialCharacterStartingInventoryItems, which returns a copy
--- (including seasonal/extra items), so TUNING tables are never mutated.
-local function apply_temp_inv_item_list(base_fn, char, ...)
-	if not char then
-		return base_fn(...)
-	end
-
-	local get_starting_items = GetUniquePotentialCharacterStartingInventoryItems
-	GetUniquePotentialCharacterStartingInventoryItems = function(character, ...)
-		return filter_starting_items(get_starting_items(character, ...), character)
-	end
-	return restore_inv_item_list(get_starting_items, base_fn(...))
-end
-
-local validate_spawn_prefab_request = ValidateSpawnPrefabRequest
-ValidateSpawnPrefabRequest = function(...)
-	return apply_temp_character(validate_spawn_prefab_request, ...)
-end
-
-local LoadoutSelect = require("widgets/redux/loadoutselect")
-local LoadoutSelect_ctor = LoadoutSelect._ctor
-LoadoutSelect._ctor = function(...)
-	return apply_temp_character(LoadoutSelect_ctor, ...)
-end
-
-local LoadoutSelect_ShouldShowStartingItemSkinsButton = LoadoutSelect._ShouldShowStartingItemSkinsButton
----@diagnostic disable-next-line: duplicate-set-field
-function LoadoutSelect:_ShouldShowStartingItemSkinsButton(...) -- :angri:
-	return apply_temp_inv_item_list(LoadoutSelect_ShouldShowStartingItemSkinsButton, self.currentcharacter, self, ...)
-end
-
-local apply_skin_presets = LoadoutSelect.ApplySkinPresets
----@diagnostic disable-next-line: duplicate-set-field
-LoadoutSelect.ApplySkinPresets = function(...)
-	return apply_temp_character(apply_skin_presets, ...)
-end
-
-local function wrap_scroll_update(self, ...)
-	local scroll_widget_apply = self.scroll_list.update_fn
-	self.scroll_list.update_fn = function(...)
-		return apply_temp_character(scroll_widget_apply, ...)
-	end
-	return ...
-end
-
-local SkinPresetsPopup = require("screens/redux/skinpresetspopup")
-local SkinPresetsPopup_ctor = SkinPresetsPopup._ctor
-SkinPresetsPopup._ctor = function(self, ...)
-	return wrap_scroll_update(self, apply_temp_character(SkinPresetsPopup_ctor, self, ...))
-end
-
-local DefaultSkinSelectionPopup = require("screens/redux/defaultskinselection")
-local DefaultSkinSelectionPopup_ctor = DefaultSkinSelectionPopup._ctor
-function DefaultSkinSelectionPopup:_ctor(user_profile, character, ...)
-	-- self.character is not set until the original ctor runs, so use the argument.
-	return apply_temp_inv_item_list(DefaultSkinSelectionPopup_ctor, character, self, user_profile, character, ...)
-end
-
-local function restore_check_ownership(previous_check_ownership, ...)
-	InventoryProxy.CheckOwnership = previous_check_ownership
-	return ...
-end
-
-local DefaultSkinSelectionPopup_GetSkinsList = DefaultSkinSelectionPopup.GetSkinsList
----@diagnostic disable-next-line: duplicate-set-field
-DefaultSkinSelectionPopup.GetSkinsList = function(self, ...)
-	local previous_check_ownership = InventoryProxy.CheckOwnership
-	InventoryProxy.CheckOwnership = function(inventory, name, ...)
-		if not does_character_have_skin(name, self.character) then
-			return false
-		end
-		return previous_check_ownership(inventory, name, ...)
-	end
-	return restore_check_ownership(previous_check_ownership, DefaultSkinSelectionPopup_GetSkinsList(self, ...))
-end
-
-local function is_character(prefab)
-	return table.contains(GetActiveCharacterList(), prefab)
-end
-
-local function add_mod_skins(data)
-	for base_prefab, prefab_skins in pairs(data) do
-		local base_is_character = is_character(base_prefab)
-		if base_is_character then
-			HEADSKIN_CHARACTERS[base_prefab] = true
-		end
-		if not PREFAB_SKINS[base_prefab] then
-			PREFAB_SKINS[base_prefab] = {}
-		end
-		for _, skin_data in ipairs(prefab_skins) do
-			local skin_name = type(skin_data) == "table" and skin_data.name or skin_data
-			if base_is_character and skin_name ~= base_prefab .. "_none" then
-				if not SKIN_AFFINITY_INFO[base_prefab] then
-					SKIN_AFFINITY_INFO[base_prefab] = {}
-				end
-				if not table.contains(SKIN_AFFINITY_INFO[base_prefab], skin_name) then
-					table.insert(SKIN_AFFINITY_INFO[base_prefab], skin_name)
-				end
-			end
-			if not table.contains(PREFAB_SKINS[base_prefab], skin_name) then
-				table.insert(PREFAB_SKINS[base_prefab], skin_name)
-			end
-			add_mod_skin(skin_name, type(skin_data) == "table" and skin_data.test_fn)
-			set_character_exlusive_skin(skin_name, type(skin_data) == "table" and skin_data.exclusive_char)
-		end
-		index_skin_ids(base_prefab)
-	end
-end
-
-local AccountItemFrame = require("widgets/redux/accountitemframe")
-local original_set_rarity = AccountItemFrame._SetRarity
----@diagnostic disable-next-line: duplicate-set-field
-AccountItemFrame._SetRarity = function(self, rarity, ...)
-	local mod_rarity_data = OVERRIDE_RARITY_DATA[rarity]
-	if mod_rarity_data then
-		local build = mod_rarity_data.build or "frame_BG"
-		local symbol = mod_rarity_data.symbol or mod_rarity_data.build and rarity or GetFrameSymbolForRarity(rarity)
-		self:GetAnimState():OverrideSymbol("SWAP_frameBG", build, symbol)
+	if entry then
+		entry.characters = allowed
 	else
-		return original_set_rarity(self, rarity, ...)
+		pending[name] = allowed
 	end
 end
 
-local function set_rarity(rarity, order, color, override_symbol, override_build)
-	RARITY_ORDER[rarity] = order
-	SKIN_RARITY_COLORS[rarity] = color
-	if override_symbol or override_build then
-		OVERRIDE_RARITY_DATA[rarity] = {
-			symbol = override_symbol,
-			build = override_build,
-		}
-	else
-		OVERRIDE_RARITY_DATA[rarity] = nil
+local function remove(name)
+	local entry = entries[name]
+	if entry and GLOBAL.getmetatable(entry) == legacy then
+		-- Keep the indexed slot, just as 4.x kept PREFAB_SKINS intact.
+		entry.removed = true
+		entry.test = nil
+		entry.characters = nil
+	end
+	pending[name] = nil
+end
+
+local function check(modname, name)
+	if not runtime.IsName(name) then
+		GLOBAL.error(modname .. ": expected a non-empty skin name")
+	end
+	local entry = entries[name]
+	if entry and GLOBAL.getmetatable(entry) ~= legacy then
+		GLOBAL.error(name .. " already registered by " .. entry.modname .. "; requested by " .. modname)
 	end
 end
 
-GlassicAPI.SkinHandler = {
-	GetModSkins = get_mod_skins,
-	AddModSkin = add_mod_skin,
-	RemoveModSkin = remove_mod_skin,
-	IsModSkin = validate_mod_skin, -- Backward compatible
-	IsValidModSkin = validate_mod_skin, -- Backward compatible
-	ValidateModSkin = validate_mod_skin,
+local function add(mod_env, name, test)
+	if not official[name] then
+		check(mod_env.modname, name)
+		local entry = grant(mod_env.modname, name, test)
+		if pending[name] then
+			entry.characters = pending[name]
+			pending[name] = nil
+		end
+	end
+end
 
-	GetPlayerFromID = get_player_from_id,
-	SetCharacterExclusiveSkin = set_character_exlusive_skin,
-	DoesCharacterHaveSkin = does_character_have_skin,
-	DoesCharacterHasSkin = does_character_have_skin, -- Backward compatible
+local function skin_name(value)
+	return type(value) == "table" and value.name or value
+end
 
-	AddModSkins = add_mod_skins, -- Import skin data
-	SetRarity = set_rarity,
-}
+local function add_group(mod_env, data)
+	local modname = mod_env.modname
+	-- A conflict in a later group must not mutate earlier grants or indices.
+	for base, list in pairs(data) do
+		if not runtime.IsName(base) or not runtime.IsArray(list) or entries[base] then
+			GLOBAL.error(modname .. ": invalid skin group for " .. GLOBAL.tostring(base))
+		end
+		for _, value in ipairs(list) do
+			local name = skin_name(value)
+			check(modname, name)
+			if data[name] or skins.HasSkins(name) then
+				GLOBAL.error(modname .. ": skin name also used as a base: " .. name)
+			end
+		end
+	end
+	for base, list in pairs(data) do
+		local batch, seen = {}, {}
+		local character = skins.IsCharacter(base)
+		for _, value in ipairs(list) do
+			local name = skin_name(value)
+			if not official[name] then
+				local record = type(value) == "table" and value or nil
+				local entry = grant(modname, name, record and record.test_fn, base)
+				pending[name] = nil
+				set_exclusive(name, record and record.exclusive_char)
+				if not seen[name] and not (GLOBAL.PREFAB_SKINS[base] and table.contains(GLOBAL.PREFAB_SKINS[base], name)) then
+					batch[#batch + 1] = name
+					seen[name] = true
+				end
+				if character then
+					skins.AddAffinity(entry, base, name)
+				end
+			end
+		end
+		skins.IndexGroup(base, batch, modname)
+		-- Old callers can supply slots before the reverse index exists.
+		local ids = GLOBAL.PREFAB_SKINS_IDS[base]
+		for slot, name in ipairs(GLOBAL.PREFAB_SKINS[base]) do
+			ids[name] = slot
+		end
+	end
+end
+
+function BindSkinHandler(mod_env)
+	return {
+		GetModSkins = get_mod_skins,
+		AddModSkin = runtime.Bind(mod_env, add),
+		RemoveModSkin = remove,
+		IsModSkin = validate,
+		IsValidModSkin = validate,
+		ValidateModSkin = validate,
+		GetPlayerFromID = player_from_id,
+		SetCharacterExclusiveSkin = set_exclusive,
+		DoesCharacterHaveSkin = can_use,
+		DoesCharacterHasSkin = can_use,
+		AddModSkins = runtime.Bind(mod_env, add_group),
+		SetRarity = runtime.Bind(mod_env, skins.bound.SetRarity),
+	}
+end

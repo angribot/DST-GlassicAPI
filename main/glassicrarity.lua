@@ -1,6 +1,5 @@
 table.insert(Assets, Asset("ANIM", "anim/glassicrarities.zip"))
 table.insert(PreloadAssets, Asset("ANIM", "anim/glassicrarities.zip"))
-GLOBAL.setfenv(1, GLOBAL)
 
 -- Glassic rarity EXAMPLE
 GlassicAPI.SkinHandler.SetRarity("Glassic", 0.1, { 40 / 255, 150 / 255, 128 / 255, 1 }, "glassic", "glassic_rarities")

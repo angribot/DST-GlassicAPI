@@ -1,7 +1,5 @@
-local AddAction = AddAction
-local AddComponentAction = AddComponentAction
-local AddStategraphActionHandler = AddStategraphActionHandler
-GLOBAL.setfenv(1, GLOBAL)
+local Action, ActionHandler = GLOBAL.Action, GLOBAL.ActionHandler
+local StateGraphInstance, ACTIONS = GLOBAL.StateGraphInstance, GLOBAL.ACTIONS
 
 local HIGH_ACTION_PRIORITY = 10
 local COMMON_ACTION = Action({ priority = HIGH_ACTION_PRIORITY })
