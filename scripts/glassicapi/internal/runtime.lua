@@ -11,4 +11,57 @@ local function Env()
 	return library
 end
 
-return { Init = Init, Env = Env }
+-- Lua 5.1's xpcall does not forward arguments to the callback.
+local function Protected(fn, ...)
+	local args, count = { ... }, select("#", ...)
+	return xpcall(function()
+		return fn(unpack(args, 1, count))
+	end, debug.traceback)
+end
+
+local function Results(modname, name, ok, ...)
+	if not ok then
+		error(("Callback registered by %s for %s:\n%s"):format(modname, name, (...)), 0)
+	end
+	return ...
+end
+
+local function Callback(modname, name, fn, ...)
+	return Results(modname, name, Protected(fn, ...))
+end
+
+local function Restore(context, key, previous, ok, ...)
+	context[key] = previous
+	if not ok then
+		error((...), 0)
+	end
+	return ...
+end
+
+-- Synchronous calls only. Keep nested scopes, trailing nils and the
+-- failing callback's traceback intact across Lua 5.1's xpcall boundary.
+local function WithValue(context, key, value, fn, ...)
+	local previous = context[key]
+	context[key] = value
+	return Restore(context, key, previous, Protected(fn, ...))
+end
+
+local function IsName(name)
+	return type(name) == "string" and name ~= ""
+end
+
+local function IsArray(values)
+	if type(values) ~= "table" then
+		return false
+	end
+	local count, size = 0, #values
+	for key in pairs(values) do
+		if type(key) ~= "number" or key < 1 or key > size or key % 1 ~= 0 then
+			return false
+		end
+		count = count + 1
+	end
+	return count == size
+end
+
+return { Init = Init, Env = Env, WithValue = WithValue, Callback = Callback, IsName = IsName, IsArray = IsArray }

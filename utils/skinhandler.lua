@@ -2,6 +2,7 @@
 -- to the same registry as require("glassicapi").Skins. Only the old API can
 -- mutate its own policies or grant inventory items without a base prefab.
 local skins = require("glassicapi/internal/skins")
+local spawn = require("glassicapi/internal/skinspawn")
 local legacy = skins.legacy
 local entries = legacy.declarations
 local affinity = require("skin_affinity_info")
@@ -19,7 +20,7 @@ local function player_from_id(id)
 	if type(id) == "table" then
 		return id.prefab and id or nil
 	end
-	return skins.Player(id)
+	return spawn.Player(id)
 end
 
 local function can_use(name, character)
@@ -43,7 +44,7 @@ local function validate(name, userid)
 		return false
 	end
 	if entry.test ~= nil then
-		return GLOBAL.FunctionOrValue(entry.test, name, userid)
+		return legacy.Test(entry, name, userid)
 	end
 	return skins.Owned(name, userid)
 end

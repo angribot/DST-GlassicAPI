@@ -1,4 +1,5 @@
 local TechTree = require("techtree")
+local runtime = require("glassicapi/internal/runtime")
 
 local owners = {}
 local tree_owners = {}
@@ -8,7 +9,7 @@ local function fail(modname, message, ...)
 end
 
 local function check_registration(modname, name)
-	if type(name) ~= "string" or name == "" then
+	if not runtime.IsName(name) then
 		fail(modname, "expected a non-empty name, got %s", tostring(name))
 	end
 	-- main.lua registers the global prefab immediately after LoadMods.
@@ -61,7 +62,7 @@ local function reserve(fields, name, modname)
 end
 
 local function check_entries(modname, entries)
-	if type(entries) ~= "table" or #entries == 0 then
+	if not runtime.IsArray(entries) or #entries == 0 then
 		fail(modname, "expected a non-empty array of technology declarations")
 	end
 
@@ -72,8 +73,7 @@ local function check_entries(modname, entries)
 	for _, name in ipairs(TechTree.BONUS_TECH) do
 		reserve(fields, name)
 	end
-	for i = 1, GetTableSize(entries) do
-		local entry = entries[i]
+	for _, entry in ipairs(entries) do
 		if type(entry) ~= "table" then
 			fail(modname, "expected a technology declaration")
 		end

@@ -1,11 +1,13 @@
+local runtime = require("glassicapi/internal/runtime")
 local owners = {}
 local groups_by_mod = {}
 
 -- Predicates receive vanilla arguments in order, minus the output list.
 local function collect(group, actions, ...)
 	for _, entry in ipairs(group) do
-		if entry.test(...) then
-			actions[#actions + 1] = entry.action
+		local action = entry.action
+		if runtime.Callback(action.mod_name, action.id, entry.test, ...) then
+			actions[#actions + 1] = action
 		end
 	end
 end
@@ -37,15 +39,17 @@ local function check_collectors(modname, id, list)
 	local groups = groups_by_mod[modname]
 	local count = groups and groups.count or 0
 	local seen = {}
-	for i = 1, GetTableSize(list) do
-		local spec = list[i]
+	if not runtime.IsArray(list) then
+		error(modname .. ": action " .. id .. " collectors must be an ordered array")
+	end
+	for _, spec in ipairs(list) do
 		if type(spec) ~= "table" then
 			error(modname .. ": action " .. id .. " collectors must be an ordered array")
 		end
 		if not collectors[spec.type] then
 			error(modname .. ": action " .. id .. " has unknown collector type " .. tostring(spec.type))
 		end
-		if type(spec.component) ~= "string" or spec.component == "" then
+		if not runtime.IsName(spec.component) then
 			error(modname .. ": action " .. id .. " needs a collector component")
 		end
 		if type(spec.test) ~= "function" then
@@ -98,14 +102,14 @@ end
 
 local function Register(mod_env, id, def)
 	local modname = mod_env.modname
-	if type(id) ~= "string" or id == "" then
+	if not runtime.IsName(id) then
 		error(modname .. ": expected a non-empty action ID")
 	end
 	local existing = owner(id)
 	if existing then
 		error(modname .. ": action " .. id .. " already registered by " .. existing)
 	end
-	if type(def.state) ~= "function" and (type(def.state) ~= "string" or def.state == "") then
+	if type(def.state) ~= "function" and not runtime.IsName(def.state) then
 		error(modname .. ": action " .. id .. " needs a state name or function")
 	end
 	if def.priority ~= nil and type(def.priority) ~= "number" then

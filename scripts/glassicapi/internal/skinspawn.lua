@@ -1,45 +1,19 @@
-local spawn_player
-local restoring
+local runtime = require("glassicapi/internal/runtime")
+local context = {}
 local skinned = setmetatable({}, { __mode = "kv" })
 
 local function Player(userid)
-	if spawn_player and spawn_player.userid == userid then
-		return spawn_player
+	if context.player and context.player.userid == userid then
+		return context.player
 	end
 	if userid and userid ~= "" then
-		for _, player in ipairs(AllPlayers) do
-			if player.userid == userid then
-				return player
-			end
-		end
+		return LookupPlayerInstByUserID(userid)
 	end
 end
 
-local function RestoreContext(player, saved, ok, ...)
-	spawn_player, restoring = player, saved
-	if not ok then
-		error((...), 0)
-	end
-	return ...
-end
-
--- Player creation can precede a reliable userid -> player lookup. Scope that
--- identity (or an old save lacking a skin_id) to the synchronous vanilla call.
-local function InContext(player, saved, fn, ...)
-	local previous_player, previous_save = spawn_player, restoring
-	spawn_player, restoring = player, saved
-	local args, count = { ... }, select("#", ...)
-	return RestoreContext(
-		previous_player,
-		previous_save,
-		xpcall(function()
-			return fn(unpack(args, 1, count))
-		end, debug.traceback)
-	)
-end
-
+-- Player creation can precede a reliable userid -> player lookup.
 local function WithSpawnPlayer(player, fn, ...)
-	return InContext(player, nil, fn, ...)
+	return runtime.WithValue(context, "player", player, fn, ...)
 end
 
 -- Keep the existing per-session item identity for saves and split stacks.
@@ -87,6 +61,27 @@ local function BuildOrFallback(inst, build, ...)
 	return build, ...
 end
 
+-- Deploy previews have no recipe. Vanilla uses the held item's build as
+-- the skin ID of the deployed product, which need not be the item's prefab.
+local function IsDeployPreview(controller, prefab, name)
+	if not controller.deploy_mode or controller.placer or controller.inst ~= ThePlayer then
+		return false
+	end
+	local item = TheInput:ControllerAttached() and controller:GetCursorInventoryObject() or controller.inst.replica.inventory:GetActiveItem()
+	local replica = item and item.replica.inventoryitem
+	return replica and replica:GetDeployPlacerName() == prefab and item.AnimState:GetSkinBuild() == name
+end
+
+-- For previews only, PlayerController compares skinname to the item's
+-- build each frame. Keep that cache key even when showing the default;
+-- don't pass the rejected skin to the engine or run its init function.
+local function DefaultPreview(name, inst, ...)
+	if inst then
+		inst.skinname = name
+	end
+	return inst, ...
+end
+
 local function Install(skins, allowed)
 	local get_build = AnimState.GetSkinBuild
 	AnimState.GetSkinBuild = function(state, ...)
@@ -100,7 +95,7 @@ local function Install(skins, allowed)
 	local restore = SpawnSaveRecord
 	SpawnSaveRecord = function(saved, ...)
 		if not saved.skin_id and skins.IsManaged(saved.skinname) then
-			return InContext(nil, saved, restore, saved, ...)
+			return runtime.WithValue(context, "restoring", saved, restore, saved, ...)
 		end
 		return restore(saved, ...)
 	end
@@ -117,9 +112,10 @@ local function Install(skins, allowed)
 		-- Existing items (including migrated items and stack splits) carry
 		-- their stored id, not a requesting user. Never revoke them on load.
 		local saved = id ~= nil and (creator == nil or type(creator) == "table")
+		local restoring = context.restoring
 		if restoring and restoring.prefab == prefab and restoring.skinname == name and creator == nil then
 			saved = true
-			restoring = nil
+			context.restoring = nil
 		end
 		local player
 		if not saved then
@@ -128,9 +124,14 @@ local function Install(skins, allowed)
 			local recipe = controller and controller.placer_recipe
 			if recipe and recipe.placer == base then
 				base = recipe.product
+			elseif controller and skins.Base(name) ~= base and IsDeployPreview(controller, base, name) then
+				if not definition or definition.type ~= "item" or not allowed(name, creator, player.prefab) then
+					return DefaultPreview(name, spawn(prefab, nil, nil, creator))
+				end
+				return FinishSpawn(name, custom, spawn(prefab, ...))
 			end
 		end
-		if definition.type ~= "item" or definition.base_prefab ~= base or not (saved or allowed(name, creator, player and player.prefab)) then
+		if not definition or definition.type ~= "item" or definition.base_prefab ~= base or not (saved or allowed(name, creator, player and player.prefab)) then
 			return spawn(prefab, nil, nil, creator)
 		end
 		return FinishSpawn(name, custom, spawn(prefab, ...))

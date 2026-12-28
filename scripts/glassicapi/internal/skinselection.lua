@@ -1,3 +1,5 @@
+local runtime = require("glassicapi/internal/runtime")
+
 local function InstallBases(skins, allowed)
 	local Loadout = require("widgets/redux/loadoutselect")
 	local load = Loadout._LoadSavedSkins
@@ -107,27 +109,18 @@ end
 local function InstallExplorer(skins, allowed)
 	-- A host's wardrobe also calls GetCharacterSkinBases on behalf of remote
 	-- players. Only filter the local list built by the clothing panel.
-	local selecting
-	local function Restore(previous, ok, ...)
-		selecting = previous
-		if not ok then
-			error((...), 0)
-		end
-		return ...
-	end
+	local context = {}
 	local Panel = require("widgets/redux/clothingexplorerpanel")
 	local build = Panel._BuildItemExplorer
 	Panel._BuildItemExplorer = function(self, ...)
 		if self.item_type ~= "base" then
 			return build(self, ...)
 		end
-		local previous = selecting
-		selecting = self.npccharacter or self.owner.currentcharacter
-		return Restore(previous, pcall(build, self, ...))
+		return runtime.WithValue(context, "selecting", self.npccharacter or self.owner.currentcharacter, build, self, ...)
 	end
 
 	local function FilterBases(character, items, ...)
-		-- Missing definitions are absent from `items` but must still fail.
+		-- Missing definitions are absent from `items` but still need reporting.
 		for _, name in ipairs(PREFAB_SKINS[character]) do
 			if not allowed(character, name) then
 				items[name] = nil
@@ -137,7 +130,7 @@ local function InstallExplorer(skins, allowed)
 	end
 	local bases = GetCharacterSkinBases
 	GetCharacterSkinBases = function(character, ...)
-		if character == selecting and skins.HasSkins(character) then
+		if character == context.selecting and skins.HasSkins(character) then
 			return FilterBases(character, bases(character, ...))
 		end
 		return bases(character, ...)

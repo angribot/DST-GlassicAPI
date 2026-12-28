@@ -1,8 +1,10 @@
+local runtime = require("glassicapi/internal/runtime")
+
 local function sort(a, b, filter_name, offset)
-	assert(type(a) == "string" and a ~= "", "Recipes: a must be a non-empty recipe name")
-	assert(type(b) == "string" and b ~= "", "Recipes: b must be a non-empty recipe name")
+	assert(runtime.IsName(a), "Recipes: a must be a non-empty recipe name")
+	assert(runtime.IsName(b), "Recipes: b must be a non-empty recipe name")
 	assert(a ~= b, "Recipes: a and b must be different recipe names")
-	assert(type(filter_name) == "string" and filter_name ~= "", "Recipes: filter must be a non-empty string")
+	assert(runtime.IsName(filter_name), "Recipes: filter must be a non-empty string")
 
 	local filter = CRAFTING_FILTERS[filter_name]
 	if not filter or type(filter.recipes) ~= "table" or type(filter.default_sort_values) ~= "table" then
@@ -61,7 +63,7 @@ local function set_hidden(name, hidden)
 end
 
 local function hide_from_search(_, name)
-	assert(type(name) == "string" and name ~= "", "Recipes.HideFromSearch requires a non-empty recipe name")
+	assert(runtime.IsName(name), "Recipes.HideFromSearch requires a non-empty recipe name")
 	set_hidden(name, true)
 end
 
