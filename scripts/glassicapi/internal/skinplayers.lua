@@ -1,3 +1,6 @@
+local runtime = require("glassicapi/internal/runtime")
+local spawn = require("glassicapi/internal/skinspawn")
+
 local function StartingItems(skins, userid, character, items)
 	local checked, managed = items, false
 	for prefab, name in pairs(items) do
@@ -56,13 +59,13 @@ local function InstallSpawn(skins)
 	end
 
 	local function SpawnBase(player, name)
-		if skins.IsManaged(name) and not skins.CanApply(name, player.prefab, player.userid, player.prefab) then
+		if skins.IsManaged(name) and not skins.CanPlayerApply(name, player.prefab, player) then
 			return player.prefab .. "_none"
 		end
 		return name
 	end
 
-	local spawn = SpawnNewPlayerOnServerFromSim
+	local create = SpawnNewPlayerOnServerFromSim
 	SpawnNewPlayerOnServerFromSim = function(...)
 		local guid, name, body, hand, legs, feet, items = ...
 		local player = Ents[guid]
@@ -72,14 +75,14 @@ local function InstallSpawn(skins)
 			if items then
 				local checked, managed = StartingItems(skins, player.userid, player.prefab, items)
 				if managed then
-					return skins.WithSpawnPlayer(player, spawn, guid, SpawnBase(player, name), body, hand, legs, feet, checked, select(8, ...))
+					return spawn.WithSpawnPlayer(player, create, guid, SpawnBase(player, name), body, hand, legs, feet, checked, select(8, ...))
 				end
 			end
 			if skins.IsManaged(name) then
-				return spawn(guid, SpawnBase(player, name), select(3, ...))
+				return create(guid, SpawnBase(player, name), select(3, ...))
 			end
 		end
-		return spawn(...)
+		return create(...)
 	end
 
 	local swap = SpawnSeamlessPlayerReplacementFromSim
@@ -94,34 +97,28 @@ end
 
 local function InstallSkinner(skins)
 	local Skinner = require("components/skinner")
-	local loading
-	local function Restore(previous, ok, ...)
-		loading = previous
-		if not ok then
-			error((...), 0)
-		end
-		return ...
-	end
-
+	local context = {}
 	local load = Skinner.OnLoad
 	Skinner.OnLoad = function(self, data, ...)
 		if not skins.IsManaged(data.skin_name) then
 			return load(self, data, ...)
 		end
-		skins.Definition(data.skin_name)
-		local previous = loading
-		loading = self
-		return Restore(previous, pcall(load, self, data, ...))
+		if not skins.Definition(data.skin_name) then
+			data = shallowcopy(data)
+			data.skin_name = nil
+			return load(self, data, ...)
+		end
+		return runtime.WithValue(context, "loading", self, load, self, data, ...)
 	end
 
 	local set = Skinner.SetSkinName
 	Skinner.SetSkinName = function(self, name, ...)
 		-- Only the snapshot load skips online checks. A live load falls back
 		-- to the character default; a denied change preserves the old base.
-		if skins.IsManaged(name) and (loading ~= self or InGamePlay()) then
+		if skins.IsManaged(name) and (context.loading ~= self or InGamePlay()) then
 			local player = self.inst
-			if not skins.CanApply(name, player.prefab, player.userid, player.prefab) then
-				if loading ~= self then
+			if not skins.CanPlayerApply(name, player.prefab, player) then
+				if context.loading ~= self then
 					return
 				end
 				name = player.prefab .. "_none"
@@ -137,7 +134,7 @@ local function InstallWardrobe(skins)
 	local function CheckSlots(doer, slots)
 		local checked = slots
 		for slot, name in pairs(slots) do
-			if skins.IsManaged(name) and (slot ~= "base" or not skins.CanApply(name, doer.prefab, doer.userid, doer.prefab)) then
+			if skins.IsManaged(name) and (slot ~= "base" or not skins.CanPlayerApply(name, doer.prefab, doer)) then
 				if checked == slots then
 					checked = shallowcopy(slots)
 				end

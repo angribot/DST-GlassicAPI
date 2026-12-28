@@ -1,3 +1,6 @@
+local runtime = require("glassicapi/internal/runtime")
+local spawn = require("glassicapi/internal/skinspawn")
+
 local function Accepts(target, player, name)
 	if target.reskin_tool_cannot_target_this or (target._playerlink and target._playerlink ~= player) then
 		return false
@@ -14,25 +17,40 @@ end
 local function InstallTool(skins)
 	-- GetNextSkin uses the same inventory query for cached and new choices.
 	-- Restrict that query only while vanilla is choosing for this tool.
-	local doer, base
+	local context = {}
+	local next_skin
 	local check = InventoryProxy.CheckClientOwnership
 	InventoryProxy.CheckClientOwnership = function(...)
 		local _, userid, name = ...
-		if doer and doer.userid == userid and skins.IsManaged(name) then
-			return skins.CanApply(name, base, userid, doer.prefab)
+		local cast = context.cast
+		if cast and cast.player.userid == userid and skins.IsManaged(name) then
+			return skins.CanPlayerApply(name, cast.base, cast.player)
 		end
 		return check(...)
 	end
 
-	local function Restore(player, prefab, ok, ...)
-		doer, base = player, prefab
-		if not ok then
-			error((...), 0)
+	local function Cast(fn, tool, target, preview, ...)
+		local cast = context.cast
+		local cache, prefab = tool._cached_reskinname, cast.base
+		local cached = cache[prefab]
+		if target.skinname and target.skinname ~= cached and skins.IsManaged(cached) then
+			if not skins.CanPlayerApply(cached, prefab, cast.player) or not Accepts(target, cast.player, cached) then
+				-- Restart the vanilla search without the previous holder's
+				-- choice. Skip the default so a failed search can't strip a skin.
+				local replacement = runtime.WithValue(cache, prefab, nil, next_skin, cast.player.userid, target, tool, true)
+				if not replacement then
+					return false
+				end
+				if preview then
+					return runtime.WithValue(cache, prefab, replacement, fn, ...)
+				end
+				cache[prefab] = replacement
+			end
 		end
-		return ...
+		return fn(...)
 	end
 
-	local function Choose(fn, tool, player, target, ...)
+	local function CallWithReskinContext(fn, tool, player, target, preview, ...)
 		if not target then
 			return fn(...)
 		end
@@ -41,7 +59,7 @@ local function InstallTool(skins)
 			target = redirect
 		end
 		local prefab = target.prefab
-		if not skins.HasSkins(prefab) then
+		if not skins.HasSkins(prefab) or target.reskin_tool_cannot_target_this or (target._playerlink and target._playerlink ~= player) then
 			return fn(...)
 		end
 		local beard = target.components.beard
@@ -51,40 +69,34 @@ local function InstallTool(skins)
 		if beard and beard.is_skinnable then
 			return fn(...)
 		end
-		-- A stale cache on a different, already skinned item would otherwise
-		-- fall through to the vanilla "remove skin" choice.
-		local cached = tool._cached_reskinname[prefab]
-		if target.skinname and target.skinname ~= cached and skins.IsManaged(cached) then
-			if not skins.CanApply(cached, prefab, player.userid, player.prefab) or not Accepts(target, player, cached) then
-				return false
-			end
-		end
-		local previous, oldbase = doer, base
-		doer, base = player, prefab
-		return Restore(previous, oldbase, pcall(fn, ...))
+		return runtime.WithValue(context, "cast", { player = player, base = prefab }, Cast, fn, tool, target, preview, ...)
 	end
 
 	local function PostInit(inst)
 		if TheWorld.ismastersim then
 			local caster = inst.components.spellcaster
+			if not next_skin then
+				local upvalue = require("glassicapi/upvalue")
+				next_skin = upvalue.GetUpvalue(caster.can_cast_fn, "GetNextSkin") or upvalue.GetUpvalue(caster.spell, "GetNextSkin")
+			end
 			local can_cast, spell = caster.can_cast_fn, caster.spell
 			caster:SetCanCastFn(function(...)
 				local player, target = ...
-				return Choose(can_cast, inst, player, target, ...)
+				return CallWithReskinContext(can_cast, inst, player, target, true, ...)
 			end)
 			caster:SetSpellFn(function(...)
 				local tool, target, _, player = ...
-				return Choose(spell, tool, player, target or player, ...)
+				return CallWithReskinContext(spell, tool, player, target or player, false, ...)
 			end)
 		end
 	end
-	require("glassicapi/internal/runtime").Env().AddPrefabPostInit("reskin_tool", PostInit)
+	runtime.Env().AddPrefabPostInit("reskin_tool", PostInit)
 end
 
 return function(skins)
 	InstallTool(skins)
 	local function Finish(target, name, force, ...)
-		skins.InitItem(target, name, nil, force)
+		spawn.InitItem(target, name, nil, force)
 		return ...
 	end
 
@@ -99,13 +111,13 @@ return function(skins)
 		-- before calling, including when the tool runs its delayed task.
 		local target = Ents[guid]
 		local skin = skins.Definition(name)
-		if not target or skin.type ~= "item" or skin.base_prefab ~= target.prefab then
+		if not target or not skin or skin.type ~= "item" or skin.base_prefab ~= target.prefab then
 			return
 		end
 		-- Hull:LoadPostPass restores an existing plank with its stored id.
 		-- A shard reskin instead includes the originating session.
 		if id == nil or userid ~= nil or session ~= nil then
-			local player = skins.Player(userid)
+			local player = spawn.Player(userid)
 			if not skins.CanApply(name, target.prefab, userid, player and player.prefab) or not Accepts(target, player, name) then
 				return
 			end

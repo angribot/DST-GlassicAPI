@@ -15,7 +15,8 @@ local function Base(name)
 	return entry and entry.base
 end
 
--- Lua 5.1 string comparison follows the process locale. Network indices must not.
+-- Keep network slots in byte order across locales and game builds.
+-- Native stringidsorter is locale-independent but doesn't specify byte order.
 local function GroupBefore(a, b)
 	local x, y = a[1], b[1]
 	for i = 1, math.min(#x, #y) do
@@ -51,13 +52,17 @@ local function IndexGroup(base, names)
 	end
 end
 
-local function IsName(name)
-	return type(name) == "string" and name ~= ""
+local function BaseOwner(base)
+	local first_batch = groups[base][1]
+	return declarations[first_batch[1]].modname
 end
 
 -- Resource registration can replace either prefab without reloading this
 -- module. Use the live definitions, including characters registered after us.
-local function CheckDefinition(name)
+local function Definition(name, report)
+	if not IsManaged(name) then
+		return nil
+	end
 	local entry = declarations[name]
 	local base = entry.base
 	local skin = Prefabs[name]
@@ -73,28 +78,26 @@ local function CheckDefinition(name)
 	elseif table.contains(DST_CHARACTERLIST, base) or table.contains(MODCHARACTERLIST, base) then
 		if skin.type ~= "base" then
 			reason = "expected type 'base'"
-		elseif type(skin.skins) ~= "table" or not IsName(skin.skins.normal_skin) then
+		elseif type(skin.skins) ~= "table" or not runtime.IsName(skin.skins.normal_skin) then
 			reason = "expected non-empty skins.normal_skin"
 		end
 	elseif skin.type ~= "item" then
 		reason = "expected type 'item'"
 	end
-	if reason then
-		return nil, ("Skin '%s' for '%s' declared by %s: %s"):format(name, base, entry.modname, reason)
+	-- Recheck on every use, but don't flood the log when the UI polls.
+	-- Raising here would disable the library during its SimPostInit pass.
+	if reason and (report or reason ~= entry.problem) then
+		print(("Skin '%s' for '%s' declared by %s: %s"):format(name, base, entry.modname, reason))
 	end
-	return skin
-end
-
-local function Definition(name)
-	if not IsManaged(name) then
-		return nil
+	entry.problem = reason
+	if not reason then
+		return skin
 	end
-	return assert(CheckDefinition(name))
 end
 
 local function Owned(name, userid)
 	local entry = declarations[name]
-	return entry ~= nil and (entry.owned == nil or entry.owned(userid) == true)
+	return entry ~= nil and (entry.owned == nil or runtime.Callback(entry.modname, name, entry.owned, userid) == true)
 end
 
 local function Allowed(name, userid, character)
@@ -145,24 +148,16 @@ local function InstallInventory()
 	InventoryProxy.CheckOwnershipGetLatest = function(...)
 		local name = select(2, ...)
 		-- Vanilla recipe selectors build their candidate list through this call.
-		if Definition(name) then
-			return Owned(name, TheNet:GetUserID()), 0
+		if IsManaged(name) then
+			return Definition(name) ~= nil and Owned(name, TheNet:GetUserID()), 0
 		end
 		return latest(...)
 	end
 end
 
 local function ValidateAll()
-	local errors
 	for _, name in ipairs(ordered) do
-		local _, reason = CheckDefinition(name)
-		if reason then
-			errors = errors or {}
-			errors[#errors + 1] = reason
-		end
-	end
-	if errors then
-		error(table.concat(errors, "\n"))
+		Definition(name, true)
 	end
 end
 
@@ -176,20 +171,6 @@ local function Install()
 	require("glassicapi/internal/skincrafting")(skins)
 end
 
-local function IsArray(values)
-	if type(values) ~= "table" then
-		return false
-	end
-	local count = 0
-	for key in pairs(values) do
-		if type(key) ~= "number" or key < 1 or key > #values or key % 1 ~= 0 then
-			return false
-		end
-		count = count + 1
-	end
-	return count == #values
-end
-
 local function Register(mod_env, base, entries)
 	local modname = mod_env.modname
 	local function Invalid(reason)
@@ -200,7 +181,7 @@ local function Register(mod_env, base, entries)
 		Invalid(("'%s' already used by %s"):format(name, source))
 	end
 
-	if not IsName(base) or not IsArray(entries) or #entries == 0 then
+	if not runtime.IsName(base) or not runtime.IsArray(entries) or #entries == 0 then
 		Invalid("expected a base name and a non-empty array of skin entries")
 	end
 	if declarations[base] then
@@ -209,7 +190,7 @@ local function Register(mod_env, base, entries)
 
 	local pending, names = {}, {}
 	for i, entry in ipairs(entries) do
-		if type(entry) ~= "table" or not IsName(entry.name) then
+		if type(entry) ~= "table" or not runtime.IsName(entry.name) then
 			Invalid("expected a skin name at entry " .. i)
 		end
 		local name = entry.name
@@ -218,7 +199,7 @@ local function Register(mod_env, base, entries)
 		elseif declarations[name] then
 			Conflict(name, declarations[name].modname)
 		elseif groups[name] then
-			Conflict(name, declarations[groups[name][1][1]].modname)
+			Conflict(name, BaseOwner(name))
 		elseif IsItemId(name) or PREFAB_SKINS[name] or PREFAB_SKINS_IDS[name] then
 			Conflict(name, "vanilla or external item/prefab")
 		end
@@ -228,12 +209,12 @@ local function Register(mod_env, base, entries)
 		end
 		local characters
 		if entry.characters ~= nil then
-			if not IsArray(entry.characters) then
+			if not runtime.IsArray(entry.characters) then
 				Invalid(name .. ": characters must be an array")
 			end
 			characters = {}
 			for _, character in ipairs(entry.characters) do
-				if not IsName(character) then
+				if not runtime.IsName(character) then
 					Invalid(name .. ": expected a character name")
 				end
 				characters[character] = true
@@ -270,13 +251,13 @@ local function Register(mod_env, base, entries)
 	IndexGroup(base, names)
 end
 
-skins.Player = spawn.Player
-skins.WithSpawnPlayer = spawn.WithSpawnPlayer
-skins.InitItem = spawn.InitItem
 skins.IsManaged = IsManaged
 skins.Base = Base
 skins.Definition = Definition
 skins.CanApply = CanApply
+skins.CanPlayerApply = function(name, base, player)
+	return CanApply(name, base, player and player.userid, player and player.prefab)
+end
 skins.HasSkins = function(base)
 	return groups[base] ~= nil
 end
