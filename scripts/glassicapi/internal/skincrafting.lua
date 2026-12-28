@@ -210,19 +210,14 @@ local function InstallMenu(skins)
 		return list, ...
 	end
 
-	local function FilterList(class)
-		local get = class.GetSkinsList
-		class.GetSkinsList = function(self, ...)
-			if self.recipe and skins.HasSkins(self.recipe.product) then
-				return Filter(self, get(self, ...))
-			end
-			return get(self, ...)
-		end
-	end
-
 	local selector = require("widgets/redux/craftingmenu_skinselector")
-	FilterList(selector)
-	FilterList(require("widgets/recipepopup"))
+	local get = selector.GetSkinsList
+	selector.GetSkinsList = function(self, ...)
+		if self.recipe and skins.HasSkins(self.recipe.product) then
+			return Filter(self, get(self, ...))
+		end
+		return get(self, ...)
+	end
 
 	-- Mirror GetIndexForSkin: a skin-only recipe has no default at slot 1.
 	local item = selector.GetItem

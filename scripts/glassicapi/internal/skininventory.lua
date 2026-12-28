@@ -2,7 +2,7 @@
 local inventory = {}
 
 function inventory.Install(ordered, skins)
-	local Owned = skins.shared.Owned
+	local Owned = skins.Owned
 	local function AddOwned(items, ...)
 		local userid = TheNet:GetUserID()
 		for _, name in ipairs(ordered) do

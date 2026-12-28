@@ -27,14 +27,32 @@ Use `GA` in `modimport` files. In prefabs, use `require("glassicapi")` for share
 | Old call | Replacement |
 | --- | --- |
 | `InitCharacterAssets`, `InitMinimapAtlas`, `RegisterItemAtlas` | Create `Assets` first. Call `GA.Assets.RegisterCharacter`, `RegisterMinimapAtlas` or `RegisterItemAtlas` without the asset table. |
-| `SkinHandler.AddModSkins` | Call `GA.Skins.Register(base, entries)` before prefab construction. Use `{name = id}`, `characters` instead of `exclusive_char`, and `owned(userid)` instead of `test_fn(name, userid)`. Keep supplying `CreatePrefabSkin` definitions via `PrefabFiles`. |
+| `SkinHandler.AddModSkins` | Call `GA.Skins.Register(base, entries)` before prefab construction. Use `{name = id}`, `characters = {"wilson"}` instead of `exclusive_char = "wilson"`, and `owned(userid)` instead of `test_fn(name, userid)`. Keep supplying `CreatePrefabSkin` definitions via `PrefabFiles`. |
+| `BasicInitFn`, `UpdateFloaterAnim` | In prefab files, use `local Skins = require("glassicapi").Skins`, then `init_fn = Skins.BasicInitFn` or `Skins.UpdateFloaterAnim(inst)` in a custom initializer. In `modimport` files, use `GA.Skins`. |
+| `SetOnequipSkinItem`, `SetRarity` | Call `GA.Skins.SetOnequipSkinItem` and `GA.Skins.SetRarity` from the registering mod. |
 | `SetFloatData(inst, swap_data)` | Call `inst.components.floater:SetSwapData(swap_data)` when both the component and swap data are present. |
-| `AddTech`, `MergeTechBonus` | `GA.Tech.Register` takes an array of declarations. Register bonus types before loading Builder. `GA.Tech.ExtendTree` requires an existing tree. |
+| `AddTech`, `AddPrototyperTrees`, `MergeTechBonus` | Declare types with `GA.Tech.Register`, create a new tree with `GA.Tech.RegisterTree(name, levels)` and update an existing tree with `GA.Tech.ExtendTree(name, levels)`. |
 | `AddRecipe`, `RecipeSortBefore/After` | Use vanilla recipe registration and `GA.Recipes.HideFromSearch` as needed. `GA.Recipes.SortBefore/After` require a named filter with both recipes already in it. |
-| `COMMON_ACTION`, `ShellComponent` | Use `GA.Actions.Register` with unique IDs and existing components. Keep existing component names; use `glassicaction` only for a new marker. |
+| `COMMON_ACTION` | `GA.Actions.Register(id, def)` takes `str`, `fn`, `state` and optional `priority` and `collectors`. Set other properties such as `rmb` on the returned action. Keep existing vanilla `AddAction` calls if they already work. |
+| `ShellComponent` | Keep each component's filename and name. Replace `return GlassicAPI.ShellComponent` with `return Class(function(self, inst) self.inst = inst end)`. Use `glassicaction` only for a new marker without a suitable existing component. |
 | `MergeStringsToGLOBAL`, `MergeTranslationFromPO`, `UpvalueUtil` | Use `GA.Strings.Merge`, `GA.Strings.LoadPO` and `require("glassicapi/upvalue")`. Translation tools move to `require("glassicapi/tools/translation")`. |
 
-Use `GA.Tech.EffectiveLevel(level, bonus, tempbonus)` to check each reachable combination before applying bonuses. It returns the sum and rejects individual values or totals outside the integer range 0–7. Use zero for an absent level or bonus.
+Use `GLOBAL.TheInventory:CheckClientOwnership(userid, name)` in `modmain.lua` or `modimport` callbacks for inventory ownership and `GA.Skins.CanApply(name, base, userid, character)` for permission to apply a managed skin. A character restriction on a new declaration affects use, not ownership.
+
+### Extending another mod's tech tree
+
+Register types and new trees in `modmain.lua` on both ends. Register bonus types before loading `components/builder`. `ExtendTree` updates an existing tree immediately and rejects missing trees or unknown types. If an optional mod creates the tree later in its `modmain.lua`, use your own vanilla callback on both ends:
+
+```lua
+GA.Tech.Register({ { name = "CIVITECH", bonus = true } })
+AddSimPostInit(function()
+    if GLOBAL.TUNING.PROTOTYPER_TREES.OBSIDIAN_BENCH then
+        GA.Tech.ExtendTree("OBSIDIAN_BENCH", { CIVITECH = 2 })
+    end
+end)
+```
+
+The update preserves references to the tree, not copies already made by other mods. Keep each networked level, permanent bonus, temporary bonus and their sum within the integer range 0–7. Recipe-only requirements such as `TECH.LOST` are separate.
 
 See [#12](https://github.com/angribot/DST-GlassicAPI/issues/12) for examples and release checks.
 

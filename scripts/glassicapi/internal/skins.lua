@@ -245,6 +245,7 @@ end
 skins.IsCharacter = IsCharacter
 skins.IsManaged = IsManaged
 skins.Base = Base
+skins.Owned = Owned
 skins.Definition = Definition
 skins.CanApply = CanApply
 skins.CanPlayerApply = function(name, base, player)
@@ -256,7 +257,6 @@ end
 skins.shared = {
 	IsManaged = IsManaged,
 	Base = Base,
-	Owned = Owned,
 	CanApply = CanApply,
 	BasicInitFn = presentation.BasicInitFn,
 	UpdateFloaterAnim = presentation.UpdateFloaterAnim,

@@ -8,10 +8,14 @@ local function fail(modname, message, ...)
 	error(("[%s] Tech: " .. message):format(modname, ...))
 end
 
-local function check_registration(modname, name)
+local function check_name(modname, name)
 	if not runtime.IsName(name) then
 		fail(modname, "expected a non-empty name, got %s", tostring(name))
 	end
+end
+
+local function check_registration(modname, name)
+	check_name(modname, name)
 	-- main.lua registers the global prefab immediately after LoadMods.
 	if TheWorld ~= nil or Prefabs.global ~= nil then
 		fail(modname, "%s must be registered during modmain, before instances and network variables", name)
@@ -20,22 +24,8 @@ end
 
 local function check_level(modname, name, level, tree)
 	if type(level) ~= "number" or level < 0 or level > 7 or level % 1 ~= 0 then
-		local message = ("%s must be an integer in 0..7, got %s"):format(name, tostring(level))
-		if modname then
-			fail(modname, "%s: %s", tree or "existing tree", message)
-		end
-		error("Tech: " .. message)
+		fail(modname, "%s: %s must be an integer in 0..7, got %s", tree or "existing tree", name, tostring(level))
 	end
-end
-
--- Check a reachable combination before applying bonuses through vanilla Builder.
-local function effective_level(level, bonus, tempbonus)
-	check_level(nil, "prototyper level", level)
-	check_level(nil, "bonus", bonus)
-	check_level(nil, "temporary bonus", tempbonus)
-	local total = level + bonus + tempbonus
-	check_level(nil, "effective level", total)
-	return total
 end
 
 -- KnowsRecipe reads the bonus fields even for types not in BONUS_TECH.
@@ -170,7 +160,9 @@ end
 
 local function extend_tree(mod_env, name, levels)
 	local modname = mod_env.modname
-	check_registration(modname, name)
+	-- A later mod can supply the tree. Updating existing types in place
+	-- preserves station references and does not add network fields.
+	check_name(modname, name)
 	local target = TUNING.PROTOTYPER_TREES[name]
 	if not target then
 		fail(modname, "unknown prototyper tree %s", name)
@@ -182,7 +174,6 @@ local function extend_tree(mod_env, name, levels)
 end
 
 return {
-	shared = { EffectiveLevel = effective_level },
 	bound = {
 		Register = register,
 		RegisterTree = register_tree,
