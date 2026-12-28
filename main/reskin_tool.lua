@@ -1,5 +1,4 @@
-local AddPrefabPostInit = AddPrefabPostInit
-GLOBAL.setfenv(1, GLOBAL)
+local DST_CHARACTERLIST, MODCHARACTERLIST = GLOBAL.DST_CHARACTERLIST, GLOBAL.MODCHARACTERLIST
 
 local function restore_dst_character(prefab, ...)
 	for i = #DST_CHARACTERLIST, 1, -1 do
@@ -22,8 +21,13 @@ local function call_as_dst_character(fn, prefab, ...)
 	return restore_dst_character(prefab, fn(...))
 end
 
+local install
+require("glassicapi/internal/skins").legacy.tool = function(postinit)
+	install = postinit
+end
+
 AddPrefabPostInit("reskin_tool", function(inst)
-	if not TheWorld.ismastersim then
+	if not GLOBAL.TheWorld.ismastersim then
 		return
 	end
 	local spellcaster = inst.components.spellcaster
@@ -31,12 +35,17 @@ AddPrefabPostInit("reskin_tool", function(inst)
 	if not can_cast_fn then
 		return
 	end
-	spellcaster:SetCanCastFn(function(doer, target, ...)
+	local function can_cast(doer, target, ...)
 		-- Mirror the official redirect to find the prefab that will actually be checked.
 		local real_target = target
 		if target.reskin_tool_target_redirect and target.reskin_tool_target_redirect:IsValid() then
 			real_target = target.reskin_tool_target_redirect
 		end
 		return call_as_dst_character(can_cast_fn, real_target.prefab, doer, target, ...)
-	end)
+	end
+	if install then
+		install(inst, can_cast)
+	else
+		spellcaster:SetCanCastFn(can_cast)
+	end
 end)

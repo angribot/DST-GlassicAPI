@@ -5,9 +5,14 @@ local skins = {}
 local declarations = {}
 local groups = {}
 local ordered = {}
+-- 4.99: the injected adapter uses the same declarations. A legacy entry's
+-- test is true, a (skin, userid) predicate, or false after RemoveModSkin.
+local legacy = { declarations = declarations }
+skins.legacy = legacy
 
 local function IsManaged(name)
-	return declarations[name] ~= nil
+	local entry = declarations[name]
+	return entry ~= nil and entry.base ~= nil and entry.test ~= false
 end
 
 local function Base(name)
@@ -94,11 +99,17 @@ end
 
 local function Owned(name, userid)
 	local entry = declarations[name]
+	if entry and entry.test ~= nil then
+		return not not FunctionOrValue(entry.test, name, userid)
+	end
 	return entry ~= nil and (entry.owned == nil or entry.owned(userid) == true)
 end
 
 local function Allowed(name, userid, character)
 	local event = SKINS_EVENTLOCK[name]
+	if declarations[name].test then
+		return legacy.CanUse(name, character) and not not legacy.Validate(name, userid)
+	end
 	local characters = declarations[name].characters
 	return not PREFAB_SKINS_SHOULD_NOT_SELECT[name] and (not event or IsSpecialEventActive(event)) and (not characters or characters[character] == true) and Owned(name, userid)
 end
@@ -107,10 +118,17 @@ local function CanApply(name, base, userid, character)
 	return Definition(name) ~= nil and Base(name) == base and Allowed(name, userid, character)
 end
 
+local function InInventory(name, userid)
+	if declarations[name].test ~= nil then
+		return legacy.Validate(name, userid)
+	end
+	return Owned(name, userid)
+end
+
 local function AddOwned(items, ...)
 	local userid = TheNet:GetUserID()
 	for _, name in ipairs(ordered) do
-		if Owned(name, userid) then
+		if InInventory(name, userid) then
 			items[#items + 1] = { item_type = name, modified_time = 0, item_id = "1" }
 		end
 	end
@@ -126,7 +144,12 @@ local function InstallInventory()
 	local check = InventoryProxy.CheckOwnership
 	InventoryProxy.CheckOwnership = function(...)
 		local name = select(2, ...)
-		if IsManaged(name) then
+		local entry = declarations[name]
+		if entry and entry.test ~= nil then
+			if legacy.Validate(name) then
+				return true
+			end
+		elseif entry then
 			return Owned(name, TheNet:GetUserID())
 		end
 		return check(...)
@@ -135,7 +158,12 @@ local function InstallInventory()
 	local client = InventoryProxy.CheckClientOwnership
 	InventoryProxy.CheckClientOwnership = function(...)
 		local _, userid, name = ...
-		if IsManaged(name) then
+		local entry = declarations[name]
+		if entry and entry.test ~= nil then
+			if legacy.Validate(name, userid) then
+				return true
+			end
+		elseif entry then
 			return Owned(name, userid)
 		end
 		return client(...)
@@ -144,21 +172,37 @@ local function InstallInventory()
 	local latest = InventoryProxy.CheckOwnershipGetLatest
 	InventoryProxy.CheckOwnershipGetLatest = function(...)
 		local name = select(2, ...)
+		local entry = declarations[name]
+		if entry and entry.test ~= nil then
+			if legacy.Validate(name, TheNet:GetUserID()) then
+				return true, -2333
+			end
 		-- Vanilla recipe selectors build their candidate list through this call.
-		if Definition(name) then
+		elseif Definition(name) then
 			return Owned(name, TheNet:GetUserID()), 0
 		end
 		return latest(...)
 	end
 end
 
+-- AddModSkin can register clothing without a prefab or dependency index.
+function legacy.AddLoose(mod_env, name, test)
+	if #ordered == 0 then
+		InstallInventory()
+	end
+	ordered[#ordered + 1] = name
+	declarations[name] = { modname = mod_env.modname, test = test }
+end
+
 local function ValidateAll()
 	local errors
 	for _, name in ipairs(ordered) do
-		local _, reason = CheckDefinition(name)
-		if reason then
-			errors = errors or {}
-			errors[#errors + 1] = reason
+		if IsManaged(name) then
+			local _, reason = CheckDefinition(name)
+			if reason then
+				errors = errors or {}
+				errors[#errors + 1] = reason
+			end
 		end
 	end
 	if errors then
@@ -171,7 +215,9 @@ local function InstallSpawn()
 end
 
 local function Install()
-	InstallInventory()
+	if #ordered == 0 then
+		InstallInventory()
+	end
 	require("glassicapi/internal/skinplayers")(skins)
 	runtime.Env().AddSimPostInit(ValidateAll)
 	InstallSpawn()
@@ -192,7 +238,7 @@ local function IsArray(values)
 	return count == #values
 end
 
-local function Register(mod_env, base, entries)
+local function Register(mod_env, base, entries, source)
 	local modname = mod_env.modname
 	local function Invalid(reason)
 		error(("Skins.Register by %s for %s: %s"):format(modname, tostring(base), reason))
@@ -217,7 +263,7 @@ local function Register(mod_env, base, entries)
 		local name = entry.name
 		if pending[name] or name == base then
 			Conflict(name, modname)
-		elseif declarations[name] then
+		elseif declarations[name] and (source ~= legacy or declarations[name].base or declarations[name].modname ~= modname) then
 			Conflict(name, declarations[name].modname)
 		elseif groups[name] then
 			Conflict(name, declarations[groups[name][1][1]].modname)
@@ -262,11 +308,14 @@ local function Register(mod_env, base, entries)
 		end
 	end
 
-	if #ordered == 0 then
+	if next(groups) == nil then
 		Install()
 	end
 	for _, name in ipairs(names) do
-		ordered[#ordered + 1] = name
+		-- An old AddModSkin grant can acquire a base via AddModSkins.
+		if not declarations[name] then
+			ordered[#ordered + 1] = name
+		end
 		declarations[name] = pending[name]
 	end
 	IndexGroup(base, names)
