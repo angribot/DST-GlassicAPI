@@ -1,20 +1,24 @@
 local runtime = require("glassicapi/internal/runtime")
 local spawn = require("glassicapi/internal/skinspawn")
 
-local function StartingItems(skins, userid, character, items)
+local function FilterManaged(skins, items, allowed, ...)
 	local checked, managed = items, false
-	for prefab, name in pairs(items) do
+	for key, name in pairs(items) do
 		if skins.IsManaged(name) then
 			managed = true
-			if not skins.CanApply(name, prefab, userid, character) then
+			if not allowed(name, key, ...) then
 				if checked == items then
 					checked = shallowcopy(items)
 				end
-				checked[prefab] = nil
+				checked[key] = nil
 			end
 		end
 	end
 	return checked, managed
+end
+
+local function StartingItems(skins, userid, character, items)
+	return FilterManaged(skins, items, skins.CanApply, userid, character)
 end
 
 local function InstallSpawn(skins)
@@ -97,27 +101,39 @@ end
 
 local function InstallSkinner(skins)
 	local Skinner = require("components/skinner")
-	local context = {}
+	local loading = {}
+
+	-- Backup bodies and other copies wear the source character's base.
+	-- Swapping bodies also leaves copiedplayer_data on the actual player.
+	local function CopiedBase(inst, data)
+		local source = not inst.isplayer and data.copiedplayer_data
+		return source and source.prefab
+	end
+
+	local function Defined(name, base)
+		return skins.Definition(name) ~= nil and skins.Base(name) == base
+	end
+
 	local load = Skinner.OnLoad
 	Skinner.OnLoad = function(self, data, ...)
 		local base = self.inst.prefab
 		if skins.IsManaged(data.skin_name) then
-			if not skins.Definition(data.skin_name) or skins.Base(data.skin_name) ~= base then
+			if not Defined(data.skin_name, CopiedBase(self.inst, data) or base) then
 				data = shallowcopy(data)
 				data.skin_name = nil
 			end
 		elseif not skins.IsManaged(base .. "_none") then
 			return load(self, data, ...)
 		end
-		return runtime.WithValue(context, "loading", self, load, self, data, ...)
+		return runtime.WithValue(loading, self, data, load, self, data, ...)
 	end
 
-	local function Usable(player, name, snapshot)
+	local function Usable(player, name, restored_base)
 		if not skins.IsManaged(name) then
 			return true
-		elseif snapshot then
-			-- The player isn't online yet. Check the definition, not ownership.
-			return skins.Definition(name) ~= nil and skins.Base(name) == player.prefab
+		elseif restored_base then
+			-- Snapshots and stored copies need a definition, not a new grant.
+			return Defined(name, restored_base)
 		end
 		return skins.CanPlayerApply(name, player.prefab, player)
 	end
@@ -126,10 +142,11 @@ local function InstallSkinner(skins)
 	Skinner.SetSkinName = function(self, name, ...)
 		local player = self.inst
 		local requested = name == "" and player.prefab .. "_none" or name
-		local loading = context.loading == self
-		local snapshot = loading and not InGamePlay()
-		if not Usable(player, requested, snapshot) then
-			if not loading and self.skin_data then
+		local data = loading[self]
+		local snapshot = data and not InGamePlay() and player.prefab
+		local copied = data and requested == data.skin_name and CopiedBase(player, data)
+		if not Usable(player, requested, copied or snapshot) then
+			if not data and self.skin_data then
 				return -- A denied change keeps the existing appearance.
 			end
 			local default = player.prefab .. "_none"
@@ -144,17 +161,8 @@ end
 local function InstallWardrobe(skins)
 	local Wardrobe = require("components/wardrobe")
 
-	local function CheckSlots(doer, slots)
-		local checked = slots
-		for slot, name in pairs(slots) do
-			if skins.IsManaged(name) and (slot ~= "base" or not skins.CanPlayerApply(name, doer.prefab, doer)) then
-				if checked == slots then
-					checked = shallowcopy(slots)
-				end
-				checked[slot] = nil
-			end
-		end
-		return checked
+	local function AllowedSlot(name, slot, doer)
+		return slot == "base" and skins.CanPlayerApply(name, doer.prefab, doer)
 	end
 
 	-- Wrong-character bases otherwise become explicit requests to clear the
@@ -162,14 +170,14 @@ local function InstallWardrobe(skins)
 	local activate = Wardrobe.ActivateChanging
 	Wardrobe.ActivateChanging = function(self, doer, slots, ...)
 		if slots and not self.canbedressed then
-			slots = CheckSlots(doer, slots)
+			slots = FilterManaged(skins, slots, AllowedSlot, doer)
 		end
 		return activate(self, doer, slots, ...)
 	end
 
 	local apply = Wardrobe.ApplySkins
 	Wardrobe.ApplySkins = function(self, doer, diff, ...)
-		return apply(self, doer, CheckSlots(doer, diff), ...)
+		return apply(self, doer, FilterManaged(skins, diff, AllowedSlot, doer), ...)
 	end
 end
 

@@ -1,14 +1,8 @@
 local runtime = require("glassicapi/internal/runtime")
 
-local function SetFloatData(inst, swap_data)
-	local floater = inst.components.floater
-	if floater and swap_data then
-		floater:SetSwapData(swap_data)
-	end
-end
-
 local function UpdateFloaterAnim(inst)
 	local floater = inst.components.floater
+	-- IA floater compatibility: skip the animation reset for either field (modmain.lua, 4ddac37).
 	if floater and floater:IsFloating() and not (floater.wateranim or floater.landanim) then
 		floater:SwitchToDefaultAnim(true)
 		floater:SwitchToFloatAnim()
@@ -38,9 +32,9 @@ local function SetOnequipSkinItem(mod_env, name, data)
 	local modname = mod_env.modname
 	local symbol, override, default_build = unpack(data)
 	local function Apply(inst, event)
-		local owner = event and event.owner
 		local build = inst:GetSkinBuild()
-		if owner and build then
+		if build then
+			local owner = event.owner
 			owner:PushEvent("equipskinneditem", inst:GetSkinName())
 			owner.AnimState:OverrideItemSkinSymbol(symbol, build, override, inst.GUID, default_build)
 		end
@@ -87,7 +81,6 @@ local function SetRarity(mod_env, rarity, order, color, symbol, build)
 end
 
 return {
-	SetFloatData = SetFloatData,
 	UpdateFloaterAnim = UpdateFloaterAnim,
 	BasicInitFn = BasicInitFn,
 	SetOnequipSkinItem = SetOnequipSkinItem,

@@ -1,10 +1,10 @@
--- A nil result delegates to the existing inventory chain, including all its
--- return values. A false result is a definitive ownership denial.
-return function(ordered, query)
+-- Only declared skins override the existing inventory chain.
+return function(ordered, skins)
+	local Owned = skins.shared.Owned
 	local function AddOwned(items, ...)
 		local userid = TheNet:GetUserID()
 		for _, name in ipairs(ordered) do
-			if query(name, userid) then
+			if Owned(name, userid) then
 				items[#items + 1] = { item_type = name, modified_time = 0, item_id = "1" }
 			end
 		end
@@ -18,9 +18,9 @@ return function(ordered, query)
 
 	local check = InventoryProxy.CheckOwnership
 	InventoryProxy.CheckOwnership = function(...)
-		local result = query(select(2, ...), nil, "local")
-		if result ~= nil then
-			return result
+		local name = select(2, ...)
+		if skins.IsManaged(name) then
+			return Owned(name, TheNet:GetUserID())
 		end
 		return check(...)
 	end
@@ -28,18 +28,18 @@ return function(ordered, query)
 	local client = InventoryProxy.CheckClientOwnership
 	InventoryProxy.CheckClientOwnership = function(...)
 		local _, userid, name = ...
-		local result = query(name, userid)
-		if result ~= nil then
-			return result
+		if skins.IsManaged(name) then
+			return Owned(name, userid)
 		end
 		return client(...)
 	end
 
 	local latest = InventoryProxy.CheckOwnershipGetLatest
 	InventoryProxy.CheckOwnershipGetLatest = function(...)
-		local result, modified = query(select(2, ...), nil, "latest")
-		if result ~= nil then
-			return result, modified
+		local name = select(2, ...)
+		-- Vanilla recipe selectors build their candidates here.
+		if skins.IsManaged(name) then
+			return skins.Definition(name) ~= nil and Owned(name, TheNet:GetUserID()), 0
 		end
 		return latest(...)
 	end

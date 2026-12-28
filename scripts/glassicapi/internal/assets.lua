@@ -97,7 +97,6 @@ end
 
 return {
 	bound = {
-		LocalPath = local_path,
 		RegisterItemAtlas = register_item_atlas,
 		RegisterMinimapAtlas = register_minimap_atlas,
 		RegisterCharacter = register_character,

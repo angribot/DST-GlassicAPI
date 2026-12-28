@@ -61,6 +61,22 @@ local function IsCharacter(base)
 	return table.contains(DST_CHARACTERLIST, base) or table.contains(MODCHARACTERLIST, base)
 end
 
+local function AddAffinity(entry, base, name)
+	if entry.affinity == base then
+		return
+	end
+	entry.affinity = base
+	if name == base .. "_none" then
+		return
+	end
+	local affinity = require("skin_affinity_info")
+	local list = affinity[base] or {}
+	if not table.contains(list, name) then
+		list[#list + 1] = name
+	end
+	affinity[base] = list
+end
+
 -- Resource registration can replace either prefab without reloading this
 -- module. Use the live definitions, including characters registered after us.
 local function Definition(name, report)
@@ -80,6 +96,9 @@ local function Definition(name, report)
 	elseif skin.base_prefab ~= base then
 		reason = "wrong base_prefab: " .. tostring(skin.base_prefab)
 	elseif IsCharacter(base) then
+		-- AddModCharacter may run after declaration but before the wardrobe
+		-- first asks for bases, even before SimPostInit.
+		AddAffinity(entry, base, name)
 		if skin.type ~= "base" then
 			reason = "expected type 'base'"
 		elseif type(skin.skins) ~= "table" or not runtime.IsName(skin.skins.normal_skin) then
@@ -114,19 +133,6 @@ local function CanApply(name, base, userid, character)
 	return Definition(name) ~= nil and Base(name) == base and Allowed(name, userid, character)
 end
 
-local function InInventory(name, userid, query)
-	if IsManaged(name) then
-		-- Vanilla builds recipe candidates through CheckOwnershipGetLatest.
-		if query == "latest" and not Definition(name) then
-			return false, 0
-		end
-		if query then
-			userid = TheNet:GetUserID()
-		end
-		return Owned(name, userid), 0
-	end
-end
-
 local function ValidateAll()
 	for _, name in ipairs(ordered) do
 		Definition(name, true)
@@ -136,7 +142,7 @@ end
 local function Install()
 	local library = runtime.Env()
 	library.modimport("main/glassicrarity")
-	require("glassicapi/internal/skininventory")(ordered, InInventory)
+	require("glassicapi/internal/skininventory")(ordered, skins)
 	require("glassicapi/internal/skinplayers")(skins)
 	library.AddSimPostInit(ValidateAll)
 	spawn.Install(skins, Allowed)
@@ -216,9 +222,13 @@ local function Register(mod_env, base, entries)
 	if next(groups) == nil then
 		Install()
 	end
+	local character = IsCharacter(base)
 	for _, name in ipairs(names) do
 		ordered[#ordered + 1] = name
 		declarations[name] = pending[name]
+		if character then
+			AddAffinity(pending[name], base, name)
+		end
 	end
 	IndexGroup(base, names)
 end
@@ -240,7 +250,6 @@ skins.shared = {
 	Owned = Owned,
 	CanApply = CanApply,
 	BasicInitFn = presentation.BasicInitFn,
-	SetFloatData = presentation.SetFloatData,
 	UpdateFloaterAnim = presentation.UpdateFloaterAnim,
 }
 skins.bound = {
