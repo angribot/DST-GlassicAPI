@@ -172,6 +172,7 @@ end
 
 local function Install()
 	InstallInventory()
+	require("glassicapi/internal/skinplayers")(skins)
 	runtime.Env().AddSimPostInit(ValidateAll)
 	InstallSpawn()
 end
