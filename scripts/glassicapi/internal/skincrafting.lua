@@ -84,6 +84,29 @@ local function InstallBuild(class, skins)
 	end
 	class.MakeRecipe = Guard(class.MakeRecipe, false)
 	class.DoBuild = Guard(class.DoBuild, true)
+
+	-- The RPC has checked the player, recipe ID and location. Decode just
+	-- this request against the live product slots. Keep PREFAB_SKINS intact:
+	-- the builder still needs the real arrays for its gameplay unlock checks.
+	local place = class.MakeRecipeAtPoint
+	class.MakeRecipeAtPoint = function(self, ...)
+		local request = context.placement
+		local recipe, pt, rot = ...
+		if request and request.player == self.inst and request.id == recipe.rpc_id then
+			context.placement = nil
+			local product = recipe.product
+			local skin
+			if product ~= recipe.name and skins.HasSkins(product) then
+				local list = PREFAB_SKINS[product]
+				local name = list and list[request.slot]
+				if skins.Base(name) == product then
+					skin = name
+				end
+			end
+			return place(self, recipe, pt, rot, skin, select(5, ...))
+		end
+		return place(self, ...)
+	end
 end
 
 -- Use the component registration point instead of requiring Builder early:
@@ -98,70 +121,30 @@ local function OnComponent(name, install)
 	end)
 end
 
--- A saved selection can outlive a recipe's old product. Neither remote
--- encoder checks for a missing reverse map before looking up the skin.
-local empty = {}
-local function ProductIndices(indices)
-	return setmetatable({}, {
-		__index = function(_, product)
-			return indices[product] or empty
-		end,
-	})
-end
-
--- Placement alone indexes by recipe name. Keep positive codes for vanilla;
--- on an alias, a negative code denotes the managed product slot. Resolve
--- both directions against the live indices, not registration-time numbers.
-local function PlacementIndices(skins, indices, encode)
-	return setmetatable({}, {
-		__index = function(views, name)
-			local recipe = AllRecipes[name]
-			if not recipe then
-				return indices[name]
-			end
-			local product = recipe.product
-			if product == name or not skins.HasSkins(product) then
-				return indices[name]
-			end
-			local view = setmetatable({}, {
-				__index = function(_, key)
-					if encode and skins.IsManaged(key) then
-						if skins.Base(key) == product then
-							return -indices[product][key]
-						end
-					elseif not encode and key < 0 then
-						local skin = indices[product][-key]
-						if skins.Base(skin) == product then
-							return skin
-						end
-					elseif indices[name] then
-						return indices[name][key]
-					end
-				end,
-			})
-			views[name] = view
-			return view
-		end,
-	})
-end
-
--- Only managed requests need a different view. Neither the original table
--- nor an unrelated prefab's entry is modified, even for an alias.
+-- The menu encodes by product; placement encodes by recipe name. A
+-- negative code on an alias identifies a managed slot of the product.
 local function InstallEncoding(class, skins)
-	local products = ProductIndices(PREFAB_SKINS_IDS)
-	local placements = PlacementIndices(skins, products, true)
-	local menu, place = class.RemoteMakeRecipeFromMenu, class.RemoteMakeRecipeAtPoint
-	class.RemoteMakeRecipeFromMenu = function(self, ...)
-		if skins.IsManaged(select(2, ...)) then
-			return runtime.WithValue(_G, "PREFAB_SKINS_IDS", products, menu, self, ...)
+	local function Encode(key, product, name, fn, ...)
+		local indices = PREFAB_SKINS_IDS
+		if not skins.IsManaged(name) or (key == product and indices[product]) then
+			return fn(...)
 		end
-		return menu(self, ...)
+		-- A saved selection can outlive a recipe's old product. Supply an
+		-- empty mapping if the new one lacks an index for this skin.
+		local ids = indices[product]
+		local index = ids and skins.Base(name) == product and ids[name]
+		local view = setmetatable({ [key] = { [name] = index and -index } }, { __index = indices })
+		return runtime.WithValue(_G, "PREFAB_SKINS_IDS", view, fn, ...)
 	end
-	class.RemoteMakeRecipeAtPoint = function(self, ...)
-		if skins.IsManaged(select(4, ...)) then
-			return runtime.WithValue(_G, "PREFAB_SKINS_IDS", placements, place, self, ...)
-		end
-		return place(self, ...)
+
+	local menu, place = class.RemoteMakeRecipeFromMenu, class.RemoteMakeRecipeAtPoint
+	class.RemoteMakeRecipeFromMenu = function(self, recipe, ...)
+		local name = ...
+		return Encode(recipe.product, recipe.product, name, menu, self, recipe, ...)
+	end
+	class.RemoteMakeRecipeAtPoint = function(self, recipe, ...)
+		local _, _, name = ...
+		return Encode(recipe.name, recipe.product, name, place, self, recipe, ...)
 	end
 end
 
@@ -280,7 +263,16 @@ local function InstallMenu(skins)
 	local pin = require("widgets/redux/craftingmenu_pinslot")
 	local function GuardClick(self, ...)
 		local button = self.craft_button
-		button:SetOnClick(UnlockCheck(button.onclick))
+		local click = button.onclick
+		button:SetOnClick(function(...)
+			local recipe = AllRecipes[self.recipe_name]
+			-- Only run the unpin branch with managed ownership hidden.
+			-- On a host a successful click also validates and queues the skin.
+			if recipe and recipe.unlocks_from_skin and skins.HasSkins(recipe.product) and not HasUnlock(skins, nil, recipe.product) then
+				return runtime.WithValue(context, "unlock", true, click, ...)
+			end
+			return click(...)
+		end)
 		return ...
 	end
 	local create = pin._ctor
@@ -322,11 +314,11 @@ local function Install(skins)
 	-- Retain the existing handler, its RPC ID, queue and platform/range checks.
 	local handlers = require("glassicapi/upvalue").GetUpvalue(HandleRPC, "RPC_HANDLERS")
 	local place = handlers[RPC.MakeRecipeAtPoint]
-	local placements = PlacementIndices(skins, PREFAB_SKINS, false)
 	handlers[RPC.MakeRecipeAtPoint] = function(...)
-		local index = select(6, ...)
+		local player, id, _, _, _, index = ...
 		if type(index) == "number" and index < 0 then
-			return runtime.WithValue(_G, "PREFAB_SKINS", placements, place, ...)
+			local request = { player = player, id = id, slot = -index }
+			return runtime.WithValue(context, "placement", request, place, ...)
 		end
 		return place(...)
 	end
