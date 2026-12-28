@@ -175,6 +175,7 @@ local function Install()
 	require("glassicapi/internal/skinplayers")(skins)
 	runtime.Env().AddSimPostInit(ValidateAll)
 	InstallSpawn()
+	require("glassicapi/internal/skincrafting")(skins)
 end
 
 local function IsArray(values)
