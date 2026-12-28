@@ -1,3 +1,5 @@
+local runtime = require("glassicapi/internal/runtime")
+
 local function SetFloatData(inst, swap_data)
 	local floater = inst.components.floater
 	if floater and swap_data then
@@ -35,18 +37,16 @@ end
 local function SetOnequipSkinItem(mod_env, name, data)
 	local modname = mod_env.modname
 	local symbol, override, default_build = unpack(data)
-	local function OnEquipped(inst, event)
-		local ok, err = xpcall(function()
-			local owner = event and event.owner
-			local build = inst:GetSkinBuild()
-			if owner and build then
-				owner:PushEvent("equipskinneditem", inst:GetSkinName())
-				owner.AnimState:OverrideItemSkinSymbol(symbol, build, override, inst.GUID, default_build)
-			end
-		end, debug.traceback)
-		if not ok then
-			error(("Skins.SetOnequipSkinItem registered by %s for %s:\n%s"):format(modname, name, err), 0)
+	local function Apply(inst, event)
+		local owner = event and event.owner
+		local build = inst:GetSkinBuild()
+		if owner and build then
+			owner:PushEvent("equipskinneditem", inst:GetSkinName())
+			owner.AnimState:OverrideItemSkinSymbol(symbol, build, override, inst.GUID, default_build)
 		end
+	end
+	local function OnEquipped(inst, event)
+		return runtime.Callback(modname, name, Apply, inst, event)
 	end
 	mod_env.AddPrefabPostInit(name, function(inst)
 		if TheWorld.ismastersim and inst.components.equippable then
@@ -56,7 +56,10 @@ local function SetOnequipSkinItem(mod_env, name, data)
 end
 
 local frames
-local function SetRarity(_, rarity, order, color, symbol, build)
+local function SetRarity(mod_env, rarity, order, color, symbol, build)
+	if not runtime.IsName(rarity) then
+		error(mod_env.modname .. ": Skins.SetRarity requires a non-empty rarity name")
+	end
 	RARITY_ORDER[rarity] = order
 	SKIN_RARITY_COLORS[rarity] = color
 	if TheNet:IsDedicated() then

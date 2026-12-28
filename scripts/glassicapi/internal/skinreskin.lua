@@ -1,8 +1,12 @@
 local runtime = require("glassicapi/internal/runtime")
 local spawn = require("glassicapi/internal/skinspawn")
 
+local function Blocked(target, player)
+	return target.reskin_tool_cannot_target_this or (target._playerlink and target._playerlink ~= player)
+end
+
 local function Accepts(target, player, name)
-	if target.reskin_tool_cannot_target_this or (target._playerlink and target._playerlink ~= player) then
+	if Blocked(target, player) then
 		return false
 	end
 	if target.ReskinToolFilterFn then
@@ -59,7 +63,7 @@ local function InstallTool(skins)
 			target = redirect
 		end
 		local prefab = target.prefab
-		if not skins.HasSkins(prefab) or target.reskin_tool_cannot_target_this or (target._playerlink and target._playerlink ~= player) then
+		if not skins.HasSkins(prefab) or Blocked(target, player) then
 			return fn(...)
 		end
 		local beard = target.components.beard

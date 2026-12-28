@@ -63,7 +63,7 @@ local function InstallBases(skins, allowed)
 	local ProfileClass = require("playerprofile")
 	local options = ProfileClass.GetSkinsForPrefab
 	ProfileClass.GetSkinsForPrefab = function(self, prefab, ...)
-		if skins.HasSkins(prefab) and (table.contains(DST_CHARACTERLIST, prefab) or table.contains(MODCHARACTERLIST, prefab)) then
+		if skins.HasSkins(prefab) and skins.IsCharacter(prefab) then
 			return FilterRandom(prefab, options(self, prefab, ...))
 		end
 		return options(self, prefab, ...)

@@ -1,10 +1,15 @@
 local runtime = require("glassicapi/internal/runtime")
 
-local function sort(a, b, filter_name, offset)
-	assert(runtime.IsName(a), "Recipes: a must be a non-empty recipe name")
-	assert(runtime.IsName(b), "Recipes: b must be a non-empty recipe name")
-	assert(a ~= b, "Recipes: a and b must be different recipe names")
-	assert(runtime.IsName(filter_name), "Recipes: filter must be a non-empty string")
+local function sort(mod_env, a, b, filter_name, offset)
+	if not runtime.IsName(a) then
+		error(mod_env.modname .. ": Recipes: a must be a non-empty recipe name")
+	elseif not runtime.IsName(b) then
+		error(mod_env.modname .. ": Recipes: b must be a non-empty recipe name")
+	elseif a == b then
+		error(mod_env.modname .. ": Recipes: a and b must be different recipe names")
+	elseif not runtime.IsName(filter_name) then
+		error(mod_env.modname .. ": Recipes: filter must be a non-empty string")
+	end
 
 	local filter = CRAFTING_FILTERS[filter_name]
 	if not filter or type(filter.recipes) ~= "table" or type(filter.default_sort_values) ~= "table" then
@@ -31,18 +36,20 @@ local function sort(a, b, filter_name, offset)
 	return true
 end
 
-local function sort_before(_, a, b, filter_name)
-	return sort(a, b, filter_name, 0)
+local function sort_before(mod_env, a, b, filter_name)
+	return sort(mod_env, a, b, filter_name, 0)
 end
 
-local function sort_after(_, a, b, filter_name)
-	return sort(a, b, filter_name, 1)
+local function sort_after(mod_env, a, b, filter_name)
+	return sort(mod_env, a, b, filter_name, 1)
 end
 
 local hidden_recipes
 
-local function hide_from_search(_, name)
-	assert(runtime.IsName(name), "Recipes.HideFromSearch requires a non-empty recipe name")
+local function hide_from_search(mod_env, name)
+	if not runtime.IsName(name) then
+		error(mod_env.modname .. ": Recipes.HideFromSearch requires a non-empty recipe name")
+	end
 	if TheNet:IsDedicated() then
 		return
 	end

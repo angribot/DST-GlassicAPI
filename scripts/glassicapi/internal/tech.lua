@@ -81,8 +81,8 @@ local function check_entries(modname, entries)
 		if entry.bonus ~= nil and type(entry.bonus) ~= "boolean" then
 			fail(modname, "%s bonus must be a boolean", entry.name)
 		end
-		-- Builder creates its bonus setters once, when the module loads.
-		if entry.bonus and (package.loaded["components/builder"] or package.loaded["components.builder"] or package.loaded["components\\builder"]) then
+		-- EntityScript loads this exact key. Other spellings create separate classes and bonus setters.
+		if entry.bonus and package.loaded["components/builder"] then
 			fail(modname, "%s bonuses must be registered before loading components/builder", entry.name)
 		end
 		reserve(fields, entry.name, modname)

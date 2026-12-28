@@ -57,6 +57,10 @@ local function BaseOwner(base)
 	return declarations[first_batch[1]].modname
 end
 
+local function IsCharacter(base)
+	return table.contains(DST_CHARACTERLIST, base) or table.contains(MODCHARACTERLIST, base)
+end
+
 -- Resource registration can replace either prefab without reloading this
 -- module. Use the live definitions, including characters registered after us.
 local function Definition(name, report)
@@ -75,7 +79,7 @@ local function Definition(name, report)
 		reason = "expected is_skin"
 	elseif skin.base_prefab ~= base then
 		reason = "wrong base_prefab: " .. tostring(skin.base_prefab)
-	elseif table.contains(DST_CHARACTERLIST, base) or table.contains(MODCHARACTERLIST, base) then
+	elseif IsCharacter(base) then
 		if skin.type ~= "base" then
 			reason = "expected type 'base'"
 		elseif type(skin.skins) ~= "table" or not runtime.IsName(skin.skins.normal_skin) then
@@ -110,48 +114,16 @@ local function CanApply(name, base, userid, character)
 	return Definition(name) ~= nil and Base(name) == base and Allowed(name, userid, character)
 end
 
-local function AddOwned(items, ...)
-	local userid = TheNet:GetUserID()
-	for _, name in ipairs(ordered) do
-		if Owned(name, userid) then
-			items[#items + 1] = { item_type = name, modified_time = 0, item_id = "1" }
+local function InInventory(name, userid, query)
+	if IsManaged(name) then
+		-- Vanilla builds recipe candidates through CheckOwnershipGetLatest.
+		if query == "latest" and not Definition(name) then
+			return false, 0
 		end
-	end
-	return items, ...
-end
-
-local function InstallInventory()
-	local full = InventoryProxy.GetFullInventory
-	InventoryProxy.GetFullInventory = function(...)
-		return AddOwned(full(...))
-	end
-
-	local check = InventoryProxy.CheckOwnership
-	InventoryProxy.CheckOwnership = function(...)
-		local name = select(2, ...)
-		if IsManaged(name) then
-			return Owned(name, TheNet:GetUserID())
+		if query then
+			userid = TheNet:GetUserID()
 		end
-		return check(...)
-	end
-
-	local client = InventoryProxy.CheckClientOwnership
-	InventoryProxy.CheckClientOwnership = function(...)
-		local _, userid, name = ...
-		if IsManaged(name) then
-			return Owned(name, userid)
-		end
-		return client(...)
-	end
-
-	local latest = InventoryProxy.CheckOwnershipGetLatest
-	InventoryProxy.CheckOwnershipGetLatest = function(...)
-		local name = select(2, ...)
-		-- Vanilla recipe selectors build their candidate list through this call.
-		if IsManaged(name) then
-			return Definition(name) ~= nil and Owned(name, TheNet:GetUserID()), 0
-		end
-		return latest(...)
+		return Owned(name, userid), 0
 	end
 end
 
@@ -164,7 +136,7 @@ end
 local function Install()
 	local library = runtime.Env()
 	library.modimport("main/glassicrarity")
-	InstallInventory()
+	require("glassicapi/internal/skininventory")(ordered, InInventory)
 	require("glassicapi/internal/skinplayers")(skins)
 	library.AddSimPostInit(ValidateAll)
 	spawn.Install(skins, Allowed)
@@ -251,6 +223,7 @@ local function Register(mod_env, base, entries)
 	IndexGroup(base, names)
 end
 
+skins.IsCharacter = IsCharacter
 skins.IsManaged = IsManaged
 skins.Base = Base
 skins.Definition = Definition
