@@ -14,7 +14,8 @@ changelog = zheng(
 - 4.99 同时支持旧 GlassicAPI 接口和 require("glassicapi").ForMod(env)，旧接口在 5.0 移除
 - 在 modmain.lua 中绑定新接口前，请确保库已启用且优先级严格高于调用模组
 - Assets 从调用模组的目录加载本地资源，Actions 按调用模组注册独立动作
-- Recipes 只在指定分类内排序已有成员，Tech 在初始化时同步扩展科技树
+- Recipes 只在指定分类内排序已有成员
+- Tech.ExtendTree 可在 AddSimPostInit 中同步扩展后加载模组的已有科技树
 - Skins.Register 与旧皮肤接口共享索引，新皮肤可分别设置拥有资格和适用角色，不自动解锁配方
 - Strings 提供字符串合并和翻译加载，调试与翻译工具可分别通过 glassicapi/upvalue 和 glassicapi/tools/translation 引入
 - 修复开启模组初始化日志时旧动作和预制物回调注册失败的问题
@@ -34,7 +35,8 @@ changelog = zheng(
 - 4.99 supports both the legacy GlassicAPI and require("glassicapi").ForMod(env). Version 5.0 removes the legacy API
 - Before binding the new API in modmain.lua, enable the library with strictly higher priority than the calling mod
 - Assets loads local files from the calling mod's directory and Actions registers distinct actions under that mod
-- Recipes sorts existing members of a named filter only and Tech extends tech trees synchronously during initialization
+- Recipes sorts existing members of a named filter only
+- Tech.ExtendTree can update an existing tree from a later-loading mod synchronously in AddSimPostInit
 - Skins.Register shares indices with the legacy skin API. New skins separate ownership from character restrictions and do not unlock recipes automatically
 - Strings merges strings and loads translations. Require glassicapi/upvalue and glassicapi/tools/translation separately for development tools
 - Fix legacy action and prefab callback registration failures when mod initialization logging is enabled
