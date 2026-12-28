@@ -13,6 +13,8 @@ changelog = zheng(
 	[[
 - 5.0 不再向全局或模组环境注入 GlassicAPI。请先更新所有依赖旧接口的模组，再载入存档
 - 在 modmain.lua 中用 require("glassicapi").ForMod(env) 注册内容。库须在同一模式下启用，且优先级严格高于调用模组
+- 使用 Mods In Menu 时，珍宝柜无需加载角色实体即可显示并保留模组角色的皮肤选择
+- 在 modclientmain.lua 中，请先用 Skins.Register 登记皮肤，再调用 AddModCharacter，以免默认皮肤名称冲突
 - 使用 require("glassicapi") 查询共享数据。加载、绑定和查询均不安装游戏钩子
 - Assets 从调用模组的目录加载本地资源。Actions.Register 按调用模组注册独立动作，不再共用 COMMON_ACTION
 - Recipes 只对指定分类的已有成员排序
@@ -32,6 +34,8 @@ changelog = zheng(
 	[[
 - 5.0 no longer injects GlassicAPI into globals or mod environments. Update all mods that use the old API before loading a save
 - Register content with require("glassicapi").ForMod(env) in modmain.lua. Enable the library in the same game mode with strictly higher priority than the calling mod
+- With Mods In Menu, the Curio Cabinet shows and preserves mod character skin selections without loading the playable prefab
+- Call Skins.Register before AddModCharacter in modclientmain.lua to avoid a default skin ID conflict
 - Query shared data with require("glassicapi"). Loading, binding and querying install no game hooks
 - Assets loads local files from the calling mod's directory. Actions.Register gives each mod its own actions instead of sharing COMMON_ACTION
 - Recipes sorts existing members of a named filter only
