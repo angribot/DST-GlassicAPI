@@ -6,27 +6,27 @@ local function zheng(zh, en)
 	return LOC[locale] or en
 end
 
-version = "4.99"
+version = "5.0"
 name = "Glassic API"
 author = zheng("鸭子乐园", "Ducklantis")
 changelog = zheng(
 	[[
-- 4.99 同时支持旧 GlassicAPI 接口和 require("glassicapi").ForMod(env)，旧接口在 5.0 移除
-- 在 modmain.lua 中绑定新接口前，请确保库已启用且优先级严格高于调用模组
-- Assets 从调用模组的目录加载本地资源，Actions 按调用模组注册独立动作
-- Recipes 只在指定分类内排序已有成员，Tech 在初始化时同步扩展科技树
-- Skins.Register 与旧皮肤接口共享索引，新皮肤可分别设置拥有资格和适用角色，不自动解锁配方
-- Strings 提供字符串合并和翻译加载，调试与翻译工具可分别通过 glassicapi/upvalue 和 glassicapi/tools/translation 引入
-- 修复开启模组初始化日志时旧动作和预制物回调注册失败的问题
+- 5.0 不再向全局或模组环境注入 GlassicAPI。请先更新所有依赖旧接口的模组，再载入存档
+- 在 modmain.lua 中用 require("glassicapi").ForMod(env) 注册内容。库须在同一模式下启用，且优先级严格高于调用模组
+- 使用 require("glassicapi") 查询共享数据。加载、绑定和查询均不安装游戏钩子
+- Assets 从调用模组的目录加载本地资源。Actions.Register 按调用模组注册独立动作，不再共用 COMMON_ACTION
+- Recipes 只对指定分类的已有成员排序。Tech 同步扩展科技树，可加成的科技须在加载 components/builder 前注册
+- 首次成功调用 Skins.Register 时加载玻璃制品稀有度和相关资源。拥有新皮肤不自动解锁配方，角色限制与拥有资格分开判定
+- Strings 合并字符串并加载翻译。通过 glassicapi/upvalue 和 glassicapi/tools/translation 分别引入调试与翻译工具
 ]],
 	[[
-- 4.99 supports both the legacy GlassicAPI and require("glassicapi").ForMod(env). Version 5.0 removes the legacy API
-- Before binding the new API in modmain.lua, enable the library with strictly higher priority than the calling mod
-- Assets loads local files from the calling mod's directory and Actions registers distinct actions under that mod
-- Recipes sorts existing members of a named filter only and Tech extends tech trees synchronously during initialization
-- Skins.Register shares indices with the legacy skin API. New skins separate ownership from character restrictions and do not unlock recipes automatically
-- Strings merges strings and loads translations. Require glassicapi/upvalue and glassicapi/tools/translation separately for development tools
-- Fix legacy action and prefab callback registration failures when mod initialization logging is enabled
+- 5.0 no longer injects GlassicAPI into globals or mod environments. Update all mods that use the old API before loading a save
+- Register content with require("glassicapi").ForMod(env) in modmain.lua. Enable the library in the same game mode with strictly higher priority than the calling mod
+- Query shared data with require("glassicapi"). Loading, binding and querying install no game hooks
+- Assets loads local files from the calling mod's directory. Actions.Register gives each mod its own actions instead of sharing COMMON_ACTION
+- Recipes sorts existing members of a named filter only. Tech extends tech trees synchronously. Register types that support bonuses before loading components/builder
+- The first successful Skins.Register call loads the Glassic rarity and its assets. Owning a new skin does not unlock recipes automatically. Character restrictions apply separately from ownership
+- Strings merges strings and loads translations. Require glassicapi/upvalue and glassicapi/tools/translation separately for debugging and translation tools
 ]]
 )
 description = zheng("版本: ", "Version: ")
