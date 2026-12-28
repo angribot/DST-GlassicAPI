@@ -10,7 +10,7 @@ Name game and mod content by its in-game string in the language you are writing,
 
 ## Mod environments
 
-Bind an API function to the calling mod's env when it registers through a per-mod env function (`AddPrefabPostInit`, `AddRecipeToFilter`, …): take `mod_env` first and add the function to `ENV_API` in `modmain.lua`, so the game attributes failures to the caller and orders it by the caller's priority. Errors from callbacks that run later, such as event listeners, name the registering mod (`mod_env.modname`).
+Bind an API function to the calling mod's env when it registers through a per-mod env function (`AddPrefabPostInit`, `AddRecipeToFilter`, …): take `mod_env` first and export the function in the feature's `bound` table under `scripts/glassicapi/internal/`, so the game attributes failures to the caller and orders it by the caller's priority. Errors from callbacks that run later, such as event listeners, name the registering mod (`mod_env.modname`).
 
 ## Implementation
 
