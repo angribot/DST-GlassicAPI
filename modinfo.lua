@@ -15,7 +15,8 @@ changelog = zheng(
 - 在 modmain.lua 中用 require("glassicapi").ForMod(env) 注册内容。库须在同一模式下启用，且优先级严格高于调用模组
 - 使用 require("glassicapi") 查询共享数据。加载、绑定和查询均不安装游戏钩子
 - Assets 从调用模组的目录加载本地资源。Actions.Register 按调用模组注册独立动作，不再共用 COMMON_ACTION
-- Recipes 只对指定分类的已有成员排序。Tech 同步扩展科技树，可加成的科技须在加载 components/builder 前注册
+- Recipes 只对指定分类的已有成员排序
+- Tech.ExtendTree 可在 AddSimPostInit 中同步扩展后加载模组的已有科技树
 - 首次成功调用 Skins.Register 时加载玻璃制品稀有度和相关资源。拥有新皮肤不自动解锁配方，角色限制与拥有资格分开判定
 - Strings 合并字符串并加载翻译。通过 glassicapi/upvalue 和 glassicapi/tools/translation 分别引入调试与翻译工具
 - 保留原版升级和附属实体继承的物品外观，在分片间同步被堵住的洞穴、洞穴和楼梯的外观
@@ -33,7 +34,8 @@ changelog = zheng(
 - Register content with require("glassicapi").ForMod(env) in modmain.lua. Enable the library in the same game mode with strictly higher priority than the calling mod
 - Query shared data with require("glassicapi"). Loading, binding and querying install no game hooks
 - Assets loads local files from the calling mod's directory. Actions.Register gives each mod its own actions instead of sharing COMMON_ACTION
-- Recipes sorts existing members of a named filter only. Tech extends tech trees synchronously. Register types that support bonuses before loading components/builder
+- Recipes sorts existing members of a named filter only
+- Tech.ExtendTree can update an existing tree from a later-loading mod synchronously in AddSimPostInit
 - The first successful Skins.Register call loads the Glassic rarity and assets. New skins do not unlock recipes automatically. Ownership and character restrictions are separate
 - Strings merges strings and loads translations. Require glassicapi/upvalue and glassicapi/tools/translation separately for debugging and translation tools
 - Preserve item appearances inherited by vanilla upgrades and attached effects, and mirror Plugged Sinkhole, Sinkhole and Stairs skins across shards
