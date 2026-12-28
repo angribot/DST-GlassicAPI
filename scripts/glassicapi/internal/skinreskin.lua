@@ -67,7 +67,8 @@ local function RegisterTool(skins)
 		if not managed or (beard and beard.is_skinnable) then
 			return fn(...)
 		end
-		return runtime.WithValue(inventory, "cast", { player = player, base = prefab }, Cast, fn, tool, target, preview, ...)
+		-- Callers may omit the caster; vanilla checks ownership for tool.parent.
+		return runtime.WithValue(inventory, "cast", { player = player or tool.parent, base = prefab }, Cast, fn, tool, target, preview, ...)
 	end
 
 	local function PostInit(inst)
