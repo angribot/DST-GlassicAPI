@@ -21,6 +21,8 @@ changelog = zheng(
 - 旧皮肤接口沿用已有索引和模组配方解锁资格，兼容省略物品类型的旧定义
 - 保留原版升级和附属实体继承的物品外观，在分片间同步被堵住的洞穴、洞穴和楼梯的外观
 - 角色默认皮肤定义无效时，出生和读档使用角色原始外观
+- 备份底盘等实体读档时保留复制的角色外观
+- 衣柜开启“仅显示冒险家最适”时，Skins.Register 登记的对应角色皮肤仍可见
 - 动作执行、动态选态和旧皮肤授权回调报错时显示注册该函数的模组
 - 配方排序、搜索隐藏和稀有度名称的参数错误显示调用模组
 - Tech.Register 以原版加载 components/builder 的时间为加成科技注册截止点
@@ -37,6 +39,8 @@ changelog = zheng(
 - Preserve existing indices and mod recipe unlocks for legacy skins, including item definitions that omit the type
 - Preserve item appearances inherited by vanilla upgrades and attached effects, and mirror Plugged Sinkhole, Sinkhole and Stairs skins across shards
 - Use the character's original appearance on spawn and load if the default skin definition is invalid
+- Preserve copied character appearances when loading entities such as the Backup Chassis
+- Keep matching skins registered with Skins.Register visible when the Wardrobe's Survivor Filter is on
 - Identify the registering mod when an action, dynamic state selector or legacy skin ownership callback fails
 - Identify the calling mod in argument errors for recipe sorting, search hiding and rarity names
 - Tech.Register accepts bonus tech until the game loads components/builder
