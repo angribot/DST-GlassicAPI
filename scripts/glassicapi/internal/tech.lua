@@ -105,14 +105,12 @@ local function insert_type(list, name)
 	list[slot] = name
 end
 
--- Recipe levels often share tables with other recipes and TECH constants.
 local function register(mod_env, entries)
 	local modname = mod_env.modname
 	check_entries(modname, entries)
+
+	-- player_classified initializes its network levels from TECH.NONE.
 	local trees = { [TECH.NONE] = true }
-	for _, recipe in pairs(AllRecipes) do
-		trees[recipe.level] = true
-	end
 	for _, tree in pairs(TUNING.PROTOTYPER_TREES) do
 		trees[tree] = true
 	end
@@ -124,6 +122,12 @@ local function register(mod_env, entries)
 		end
 	end
 
+	-- Recipe-only requirements (including TECH.LOST) are not network levels.
+	-- Add them after validation so aliases cannot exempt a prototyper tree.
+	for _, recipe in pairs(AllRecipes) do
+		trees[recipe.level] = true
+	end
+
 	for _, entry in ipairs(entries) do
 		owners[entry.name] = modname
 		insert_type(TechTree.AVAILABLE_TECH, entry.name)
@@ -133,7 +137,11 @@ local function register(mod_env, entries)
 	end
 
 	for tree in pairs(trees) do
-		TechTree.Create(tree)
+		for _, name in ipairs(TechTree.AVAILABLE_TECH) do
+			if tree[name] == nil then
+				tree[name] = 0
+			end
+		end
 	end
 end
 

@@ -1,5 +1,7 @@
 -- Only declared skins override the existing inventory chain.
-return function(ordered, skins)
+local inventory = {}
+
+function inventory.Install(ordered, skins)
 	local Owned = skins.shared.Owned
 	local function AddOwned(items, ...)
 		local userid = TheNet:GetUserID()
@@ -20,7 +22,7 @@ return function(ordered, skins)
 	InventoryProxy.CheckOwnership = function(...)
 		local name = select(2, ...)
 		if skins.IsManaged(name) then
-			return Owned(name, TheNet:GetUserID())
+			return not inventory.ignore_managed_ownership and Owned(name, TheNet:GetUserID())
 		end
 		return check(...)
 	end
@@ -29,6 +31,13 @@ return function(ordered, skins)
 	InventoryProxy.CheckClientOwnership = function(...)
 		local _, userid, name = ...
 		if skins.IsManaged(name) then
+			if inventory.ignore_managed_ownership then
+				return false
+			end
+			local cast = inventory.cast
+			if cast and cast.player.userid == userid then
+				return skins.CanPlayerApply(name, cast.base, cast.player)
+			end
 			return Owned(name, userid)
 		end
 		return client(...)
@@ -44,3 +53,5 @@ return function(ordered, skins)
 		return latest(...)
 	end
 end
+
+return inventory

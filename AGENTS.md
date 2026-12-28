@@ -15,6 +15,7 @@ Bind an API function to the calling mod's env when it registers through a per-mo
 ## Implementation
 
 - Reach for vanilla interfaces and existing files first; add a helper, wrapper, component, or file only when none of them can hold the code.
+- Keep one owner per hook or rule. Extract shared behavior, not pass-through layers or options without a caller.
 - Guard only against states you can point to in the game source.
 
 ## Lua compatibility
@@ -32,6 +33,8 @@ Target DST's Lua 5.1 runtime plus `bit`, not LuaJIT extensions.
 `.lint/check-lua` checks the first rule, `table.unpack`, unpacked call results, and stylua formatting (fix with `stylua <file>`). The pre-commit hook runs it and `.lint/check-changelog`; enable the hook once per clone with `git config core.hooksPath .githooks`.
 
 ## Testing
+
+During migration, check Night Stories' actual calls and saves first. Separate reproducible migration failures from optional cleanup.
 
 Verify changed behavior with a simulation in a temporary directory outside the repository (e.g. `mktemp -d`); the repository keeps no test cases. Simulate on the game's Lua 5.1 runtime (`uv run --with lupa`, `lupa.lua51`) and load mod files the way `mods.lua` does.
 

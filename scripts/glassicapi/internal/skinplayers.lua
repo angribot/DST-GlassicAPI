@@ -29,7 +29,7 @@ local function InstallSpawn(skins)
 		if requested == character and (accepted == name or mod) and skins.CanApply(name, character, userid, character) then
 			return character, name, ...
 		end
-		return character, character .. "_none", ...
+		return character, skins.DefaultBase(character), ...
 	end
 
 	local validate = ValidateSpawnPrefabRequest
@@ -64,7 +64,7 @@ local function InstallSpawn(skins)
 
 	local function SpawnBase(player, name)
 		if skins.IsManaged(name) and not skins.CanPlayerApply(name, player.prefab, player) then
-			return player.prefab .. "_none"
+			return skins.DefaultBase(player.prefab)
 		end
 		return name
 	end
@@ -103,7 +103,7 @@ local function InstallSkinner(skins)
 	local Skinner = require("components/skinner")
 	local loading = {}
 
-	-- Backup bodies and other copies wear the source character's base.
+	-- The Backup Chassis and other copies wear the source character's base.
 	-- Swapping bodies also leaves copiedplayer_data on the actual player.
 	local function CopiedBase(inst, data)
 		local source = not inst.isplayer and data.copiedplayer_data
@@ -122,7 +122,7 @@ local function InstallSkinner(skins)
 				data = shallowcopy(data)
 				data.skin_name = nil
 			end
-		elseif not skins.IsManaged(base .. "_none") then
+		elseif not skins.IsManaged(skins.DefaultBase(base)) then
 			return load(self, data, ...)
 		end
 		return runtime.WithValue(loading, self, data, load, self, data, ...)
@@ -141,7 +141,7 @@ local function InstallSkinner(skins)
 	local set = Skinner.SetSkinName
 	Skinner.SetSkinName = function(self, name, ...)
 		local player = self.inst
-		local requested = name == "" and player.prefab .. "_none" or name
+		local requested = name == "" and skins.DefaultBase(player.prefab) or name
 		local data = loading[self]
 		local snapshot = data and not InGamePlay() and player.prefab
 		local copied = data and requested == data.skin_name and CopiedBase(player, data)
@@ -149,12 +149,35 @@ local function InstallSkinner(skins)
 			if not data and self.skin_data then
 				return -- A denied change keeps the existing appearance.
 			end
-			local default = player.prefab .. "_none"
+			local default = skins.DefaultBase(player.prefab)
 			-- nil initializes empty form data and uses the character build.
 			-- An empty string would resolve to the broken default again.
 			name = requested ~= default and Usable(player, default, snapshot) and default or nil
 		end
 		return set(self, name, ...)
+	end
+end
+
+-- The Wardrobe and Plant Registry look up the current form before the
+-- selection panel filters it. Vanilla traverses the slots with pairs and
+-- assumes every entry has a forms table. Keep the actual network slots intact.
+local function InstallSkinMode(skins)
+	local function ValidForm(name, _, base)
+		local skin = skins.Definition(name)
+		return skin and skin.base_prefab == base and skin.type == "base"
+	end
+
+	local get_mode = GetSkinModeFromBuild
+	GetSkinModeFromBuild = function(player, ...)
+		local base = player.prefab
+		if skins.HasSkins(base) then
+			local list = PREFAB_SKINS[base]
+			local checked = FilterManaged(skins, list, ValidForm, base)
+			if checked ~= list then
+				return runtime.WithValue(PREFAB_SKINS, base, checked, get_mode, player, ...)
+			end
+		end
+		return get_mode(player, ...)
 	end
 end
 
@@ -181,12 +204,11 @@ local function InstallWardrobe(skins)
 	end
 end
 
-return function(skins)
+local function Install(skins)
 	InstallSpawn(skins)
 	InstallSkinner(skins)
+	InstallSkinMode(skins)
 	InstallWardrobe(skins)
-	require("glassicapi/internal/skinreskin")(skins)
-	if not TheNet:IsDedicated() then
-		require("glassicapi/internal/skinselection")(skins, StartingItems)
-	end
 end
+
+return { Install = Install, StartingItems = StartingItems }

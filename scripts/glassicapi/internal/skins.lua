@@ -6,6 +6,10 @@ local declarations = {}
 local groups = {}
 local ordered = {}
 
+function skins.DefaultBase(character)
+	return character .. "_none"
+end
+
 local function IsManaged(name)
 	return declarations[name] ~= nil
 end
@@ -66,7 +70,7 @@ local function AddAffinity(entry, base, name)
 		return
 	end
 	entry.affinity = base
-	if name == base .. "_none" then
+	if name == skins.DefaultBase(base) then
 		return
 	end
 	local affinity = require("skin_affinity_info")
@@ -142,8 +146,13 @@ end
 local function Install()
 	local library = runtime.Env()
 	library.modimport("main/glassicrarity")
-	require("glassicapi/internal/skininventory")(ordered, skins)
-	require("glassicapi/internal/skinplayers")(skins)
+	require("glassicapi/internal/skininventory").Install(ordered, skins)
+	local players = require("glassicapi/internal/skinplayers")
+	players.Install(skins)
+	require("glassicapi/internal/skinreskin")(skins)
+	if not TheNet:IsDedicated() then
+		require("glassicapi/internal/skinselection")(skins, players.StartingItems)
+	end
 	library.AddSimPostInit(ValidateAll)
 	spawn.Install(skins, Allowed)
 	require("glassicapi/internal/skincrafting")(skins)

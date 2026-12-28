@@ -1,13 +1,14 @@
 local runtime = require("glassicapi/internal/runtime")
 
 local spawn = require("glassicapi/internal/skinspawn")
+local inventory = require("glassicapi/internal/skininventory")
 
 -- The method may already wrap vanilla. Scope the ownership check to the
 -- whole synchronous call chain, not the outermost function's environment.
 local context = {}
 local function UnlockCheck(fn, single)
 	return function(...)
-		if context.ignore_managed_ownership then
+		if inventory.ignore_managed_ownership then
 			return fn(...)
 		end
 		if single then
@@ -19,7 +20,7 @@ local function UnlockCheck(fn, single)
 				return fn(...)
 			end
 		end
-		return runtime.WithValue(context, "ignore_managed_ownership", true, fn, ...)
+		return runtime.WithValue(inventory, "ignore_managed_ownership", true, fn, ...)
 	end
 end
 
@@ -268,7 +269,7 @@ local function InstallMenu(skins)
 			-- Only run the unpin branch with managed ownership hidden.
 			-- On a host a successful click also validates and queues the skin.
 			if recipe and recipe.unlocks_from_skin and skins.HasSkins(recipe.product) and not HasUnlock(skins, nil, recipe.product) then
-				return runtime.WithValue(context, "ignore_managed_ownership", true, click, ...)
+				return runtime.WithValue(inventory, "ignore_managed_ownership", true, click, ...)
 			end
 			return click(...)
 		end)
@@ -296,20 +297,6 @@ local function InstallMenu(skins)
 end
 
 local function Install(skins)
-	local check, client = InventoryProxy.CheckOwnership, InventoryProxy.CheckClientOwnership
-	InventoryProxy.CheckOwnership = function(...)
-		if context.ignore_managed_ownership and skins.IsManaged(select(2, ...)) then
-			return false
-		end
-		return check(...)
-	end
-	InventoryProxy.CheckClientOwnership = function(...)
-		if context.ignore_managed_ownership and skins.IsManaged(select(3, ...)) then
-			return false
-		end
-		return client(...)
-	end
-
 	-- Retain the existing handler, its RPC ID, queue and platform/range checks.
 	local handlers = require("glassicapi/upvalue").GetUpvalue(HandleRPC, "RPC_HANDLERS")
 	local place = handlers[RPC.MakeRecipeAtPoint]

@@ -2,8 +2,7 @@ local runtime = require("glassicapi/internal/runtime")
 
 local function UpdateFloaterAnim(inst)
 	local floater = inst.components.floater
-	-- IA floater compatibility: skip the animation reset for either field (modmain.lua, 4ddac37).
-	if floater and floater:IsFloating() and not (floater.wateranim or floater.landanim) then
+	if floater and floater:IsFloating() then
 		floater:SwitchToDefaultAnim(true)
 		floater:SwitchToFloatAnim()
 	end
