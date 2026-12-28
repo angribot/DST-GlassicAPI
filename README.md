@@ -58,6 +58,24 @@ The update preserves references to the tree, not copies already made by other mo
 
 Legacy `AddTech` warns if Builder has already loaded: bonus changes cannot synchronize through missing setters. Move the declaration earlier before switching to `GA.Tech.Register`, which rejects late bonus registration and duplicate types.
 
+### Showing character skins with Mods In Menu
+
+Enable both Glassic API (4.99.1 or newer) and your mod in Mods In Menu. Keep the same priority order as in a world. In your `modclientmain.lua`, declare skins **before** `AddModCharacter`: otherwise Mods In Menu reserves the default skin ID and `Skins.Register` rejects the batch.
+
+```lua
+if not GLOBAL.IsInFrontEnd() then return end
+
+local GA = require("glassicapi").ForMod(env)
+PrefabFiles = { "example_skins" }
+GA.Skins.Register("example", {
+    { name = "example_none" },
+    { name = "example_classic" },
+})
+AddModCharacter("example", "FEMALE")
+```
+
+Supply both `CreatePrefabSkin` definitions in `scripts/prefabs/example_skins.lua` and include the character's menu assets. The Curio Cabinet can preview and save these looks without the playable prefab. `Skins.CanApply` still requires it. Keep world registration in `modmain.lua` on both clients and servers.
+
 See [#12](https://github.com/angribot/DST-GlassicAPI/issues/12) for examples and release checks.
 
 ## If a mod fails to load

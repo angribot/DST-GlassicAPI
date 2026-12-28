@@ -308,22 +308,13 @@ ModManager.InitializeModMain = function(self, _modname, env, mainfile, ...)
 	return initialize_modmain(self, _modname, env, mainfile, ...)
 end
 
-local main_files = {
-	"strings",
-	"glassicrarity",
-	"common_action",
-}
-
 if GLOBAL.IsRail() then
 	GLOBAL.error("Ban WeGame")
 end
 
-for i = 1, #main_files do
-	modimport("main/" .. main_files[i])
+modimport("main/strings")
+modimport("main/glassicrarity")
+if not GLOBAL.IsInFrontEnd() then
+	modimport("main/common_action")
+	require("glassicapi/internal/skinreskin").RegisterTool(skins)
 end
-
-if env.is_mim_enabled then
-	return
-end
-
-require("glassicapi/internal/skinreskin").RegisterTool(skins)

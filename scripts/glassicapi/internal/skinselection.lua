@@ -9,7 +9,7 @@ local function FilterChoices(allowed, character, prefab, choices, ...)
 	return choices, ...
 end
 
-local function InstallBases(skins, allowed)
+local function InstallLoadout(skins, allowed)
 	local Loadout = require("widgets/redux/loadoutselect")
 	local load = Loadout._LoadSavedSkins
 	Loadout._LoadSavedSkins = function(self, ...)
@@ -38,17 +38,6 @@ local function InstallBases(skins, allowed)
 		end
 		return presets(self, items, ...)
 	end
-
-	local function Validate(fn)
-		return function(character, items, ...)
-			if not allowed(character, items.base) then
-				items.base = nil
-			end
-			return fn(character, items, ...)
-		end
-	end
-	ValidateItemsLocal = Validate(ValidateItemsLocal)
-	ValidatePreviewItems = Validate(ValidatePreviewItems)
 
 	local Wardrobe = require("screens/redux/wardrobepopupgridloadout")
 	local close = Wardrobe.Close
@@ -208,13 +197,30 @@ local function InstallRequests(skins, allowed, starting_items)
 	end
 end
 
-return function(skins, starting_items)
+return function(skins, can_select, starting_items)
 	local function Allowed(character, name, base)
-		return not skins.IsManaged(name) or skins.CanApply(name, base or character, TheNet:GetUserID(), character)
+		return not skins.IsManaged(name) or can_select(name, base or character, TheNet:GetUserID(), character)
 	end
-	InstallBases(skins, Allowed)
+
+	local function Validate(fn)
+		return function(character, items, ...)
+			if not Allowed(character, items.base) then
+				items.base = nil
+			end
+			return fn(character, items, ...)
+		end
+	end
+	ValidateItemsLocal = Validate(ValidateItemsLocal)
+	ValidatePreviewItems = Validate(ValidatePreviewItems)
+
+	-- Keep the world's widget load order. The Curio Cabinet has no lobby.
+	if starting_items then
+		InstallLoadout(skins, Allowed)
+	end
 	InstallPresets(skins, Allowed)
 	InstallExplorer(skins, Allowed)
-	InstallStartingItems(skins, Allowed)
-	InstallRequests(skins, Allowed, starting_items)
+	if starting_items then
+		InstallStartingItems(skins, Allowed)
+		InstallRequests(skins, Allowed, starting_items)
+	end
 end
