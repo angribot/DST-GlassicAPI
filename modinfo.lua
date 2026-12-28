@@ -18,6 +18,8 @@ changelog = zheng(
 - Recipes 只对指定分类的已有成员排序。Tech 同步扩展科技树，可加成的科技须在加载 components/builder 前注册
 - 首次成功调用 Skins.Register 时加载玻璃制品稀有度和相关资源。拥有新皮肤不自动解锁配方，角色限制与拥有资格分开判定
 - Strings 合并字符串并加载翻译。通过 glassicapi/upvalue 和 glassicapi/tools/translation 分别引入调试与翻译工具
+- 保留原版升级和附属实体继承的物品外观，同步分片间的洞穴换肤
+- 动态动作选态函数报错时显示注册模组和动作 ID
 ]],
 	[[
 - 5.0 no longer injects GlassicAPI into globals or mod environments. Update all mods that use the old API before loading a save
@@ -27,6 +29,8 @@ changelog = zheng(
 - Recipes sorts existing members of a named filter only. Tech extends tech trees synchronously. Register types that support bonuses before loading components/builder
 - The first successful Skins.Register call loads the Glassic rarity and assets. New skins do not unlock recipes automatically. Ownership and character restrictions are separate
 - Strings merges strings and loads translations. Require glassicapi/upvalue and glassicapi/tools/translation separately for debugging and translation tools
+- Preserve item appearances inherited by vanilla upgrades and attached effects, and mirror cave skins across shards
+- Include the registering mod and action ID in errors from dynamic state selectors
 ]]
 )
 description = zheng("版本: ", "Version: ")
