@@ -1,8 +1,12 @@
 local runtime = require("glassicapi/internal/runtime")
 local spawn = require("glassicapi/internal/skinspawn")
 
+local function Blocked(target, player)
+	return target.reskin_tool_cannot_target_this or (target._playerlink and target._playerlink ~= player)
+end
+
 local function Accepts(target, player, name)
-	if target.reskin_tool_cannot_target_this or (target._playerlink and target._playerlink ~= player) then
+	if Blocked(target, player) then
 		return false
 	end
 	if target.ReskinToolFilterFn then
@@ -14,11 +18,11 @@ local function Accepts(target, player, name)
 	return true
 end
 
-local function InstallTool(skins)
+local context = {}
+
+local function InstallOwnership(skins)
 	-- GetNextSkin uses the same inventory query for cached and new choices.
 	-- Restrict that query only while vanilla is choosing for this tool.
-	local context = {}
-	local next_skin
 	local check = InventoryProxy.CheckClientOwnership
 	InventoryProxy.CheckClientOwnership = function(...)
 		local _, userid, name = ...
@@ -28,7 +32,12 @@ local function InstallTool(skins)
 		end
 		return check(...)
 	end
+end
 
+-- The 4.99 entry point also protects mod characters without any declared
+-- skins. Register one PostInit there, independent of inventory installation.
+local function RegisterTool(skins)
+	local next_skin
 	local function Cast(fn, tool, target, preview, ...)
 		local cast = context.cast
 		local cache, prefab = tool._cached_reskinname, cast.base
@@ -59,27 +68,30 @@ local function InstallTool(skins)
 			target = redirect
 		end
 		local prefab = target.prefab
-		if not skins.HasSkins(prefab) or target.reskin_tool_cannot_target_this or (target._playerlink and target._playerlink ~= player) then
-			return fn(...)
-		end
-		local beard = target.components.beard
-		if table.contains(MODCHARACTERLIST, prefab) and (not beard or not beard.is_skinnable or player ~= target) then
+		local mod_character = table.contains(MODCHARACTERLIST, prefab)
+		local managed = skins.HasSkins(prefab) and not Blocked(target, player)
+		local beard = managed and target.components.beard
+		if managed and mod_character and (not beard or not beard.is_skinnable or player ~= target) then
 			return false
 		end
-		if beard and beard.is_skinnable then
+		if preview and mod_character and not table.contains(DST_CHARACTERLIST, prefab) then
+			-- Vanilla's beard and owner checks only recognize DST characters.
+			return runtime.WithValue(DST_CHARACTERLIST, #DST_CHARACTERLIST + 1, prefab, fn, ...)
+		end
+		if not managed or (beard and beard.is_skinnable) then
 			return fn(...)
 		end
 		return runtime.WithValue(context, "cast", { player = player, base = prefab }, Cast, fn, tool, target, preview, ...)
 	end
 
-	local function PostInit(inst, legacy_cast)
+	local function PostInit(inst)
 		if TheWorld.ismastersim then
 			local caster = inst.components.spellcaster
 			if not next_skin then
 				local upvalue = require("glassicapi/upvalue")
 				next_skin = upvalue.GetUpvalue(caster.can_cast_fn, "GetNextSkin") or upvalue.GetUpvalue(caster.spell, "GetNextSkin")
 			end
-			local can_cast, spell = legacy_cast or caster.can_cast_fn, caster.spell
+			local can_cast, spell = caster.can_cast_fn, caster.spell
 			caster:SetCanCastFn(function(...)
 				local player, target = ...
 				return CallWithReskinContext(can_cast, inst, player, target, true, ...)
@@ -90,16 +102,11 @@ local function InstallTool(skins)
 			end)
 		end
 	end
-	-- In 4.99 the library already has a tool PostInit for old mod characters.
-	if skins.legacy.hasTool then
-		skins.legacy.PostInitTool = PostInit
-	else
-		runtime.Env().AddPrefabPostInit("reskin_tool", PostInit)
-	end
+	runtime.Env().AddPrefabPostInit("reskin_tool", PostInit)
 end
 
-return function(skins)
-	InstallTool(skins)
+local function Install(skins)
+	InstallOwnership(skins)
 	local function Finish(target, name, force, ...)
 		spawn.InitItem(target, name, nil, force)
 		return ...
@@ -131,3 +138,5 @@ return function(skins)
 		return Finish(target, name, old == name, reskin(...))
 	end
 end
+
+return { RegisterTool = RegisterTool, Install = Install }

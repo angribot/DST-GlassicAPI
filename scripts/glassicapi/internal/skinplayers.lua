@@ -100,29 +100,42 @@ local function InstallSkinner(skins)
 	local context = {}
 	local load = Skinner.OnLoad
 	Skinner.OnLoad = function(self, data, ...)
-		if not skins.IsManaged(data.skin_name) then
-			return load(self, data, ...)
-		end
-		if not skins.Definition(data.skin_name) then
-			data = shallowcopy(data)
-			data.skin_name = nil
+		local base = self.inst.prefab
+		if skins.IsManaged(data.skin_name) then
+			if not skins.Definition(data.skin_name) or skins.Base(data.skin_name) ~= base then
+				data = shallowcopy(data)
+				data.skin_name = nil
+			end
+		elseif not skins.IsManaged(base .. "_none") then
 			return load(self, data, ...)
 		end
 		return runtime.WithValue(context, "loading", self, load, self, data, ...)
 	end
 
+	local function Usable(player, name, snapshot)
+		if not skins.IsManaged(name) then
+			return true
+		elseif snapshot then
+			-- The player isn't online yet. Check the definition, not ownership.
+			return skins.Definition(name) ~= nil and skins.Base(name) == player.prefab
+		end
+		return skins.CanPlayerApply(name, player.prefab, player)
+	end
+
 	local set = Skinner.SetSkinName
 	Skinner.SetSkinName = function(self, name, ...)
-		-- Only the snapshot load skips online checks. A live load falls back
-		-- to the character default; a denied change preserves the old base.
-		if skins.IsManaged(name) and (context.loading ~= self or InGamePlay()) then
-			local player = self.inst
-			if not skins.CanPlayerApply(name, player.prefab, player) then
-				if context.loading ~= self then
-					return
-				end
-				name = player.prefab .. "_none"
+		local player = self.inst
+		local requested = name == "" and player.prefab .. "_none" or name
+		local loading = context.loading == self
+		local snapshot = loading and not InGamePlay()
+		if not Usable(player, requested, snapshot) then
+			if not loading and self.skin_data then
+				return -- A denied change keeps the existing appearance.
 			end
+			local default = player.prefab .. "_none"
+			-- nil initializes empty form data and uses the character build.
+			-- An empty string would resolve to the broken default again.
+			name = requested ~= default and Usable(player, default, snapshot) and default or nil
 		end
 		return set(self, name, ...)
 	end
@@ -164,7 +177,7 @@ return function(skins)
 	InstallSpawn(skins)
 	InstallSkinner(skins)
 	InstallWardrobe(skins)
-	require("glassicapi/internal/skinreskin")(skins)
+	require("glassicapi/internal/skinreskin").Install(skins)
 	if not TheNet:IsDedicated() then
 		require("glassicapi/internal/skinselection")(skins, StartingItems)
 	end

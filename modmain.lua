@@ -12,6 +12,7 @@ PreloadAssets = {}
 -- Transitional 4.x entry. Registrations that depend on the calling mod are
 -- bound below. Do not make the injected table the require("glassicapi") API.
 local api = require("glassicapi")
+local assets = require("glassicapi/internal/assets")
 local skins = require("glassicapi/internal/skins")
 local recipes = require("glassicapi/internal/recipes")
 local tech = require("glassicapi/internal/tech")
@@ -46,15 +47,8 @@ modimport("utils/skinhandler")
 GlassicAPI.RegisterItemAtlas = function(atlas_path, assets_table)
 	atlas_path = GLOBAL.resolvefilepath("images/" .. (atlas_path:find(".xml", 1, true) and atlas_path or atlas_path .. ".xml"))
 
-	local images = {}
 	local file = GLOBAL.io.open(atlas_path, "r")
-	local parser = require("glassicapi/internal/slaxml"):parser({
-		attribute = function(name, value)
-			if name == "name" then
-				table.insert(images, value)
-			end
-		end,
-	})
+	local parser, images = assets.NewAtlasParser()
 	if file then
 		parser:parse(file:read("*a"))
 		file:close()
@@ -65,10 +59,7 @@ GlassicAPI.RegisterItemAtlas = function(atlas_path, assets_table)
 		table.insert(assets_table, Asset("ATLAS_BUILD", atlas_path, 256))
 	end
 
-	for _, image in ipairs(images) do
-		GLOBAL.RegisterInventoryItemAtlas(atlas_path, image)
-		GLOBAL.RegisterInventoryItemAtlas(atlas_path, GLOBAL.hash(image))
-	end
+	assets.RegisterAtlasImages(GLOBAL, atlas_path, images)
 end
 
 ------------------------------------------------------------------------------------------------------------
@@ -82,14 +73,9 @@ end
 ---@param char_gender string
 ---@param assets_table table
 local function init_character_assets(mod_env, char_name, char_gender, assets_table)
-	table.insert(assets_table, Asset("ATLAS", "bigportraits/" .. char_name .. ".xml"))
-	table.insert(assets_table, Asset("ATLAS", "bigportraits/" .. char_name .. "_none.xml"))
-	table.insert(assets_table, Asset("ATLAS", "images/names_" .. char_name .. ".xml"))
-	table.insert(assets_table, Asset("ATLAS", "images/avatars/avatar_" .. char_name .. ".xml"))
-	table.insert(assets_table, Asset("ATLAS", "images/avatars/avatar_ghost_" .. char_name .. ".xml"))
-	table.insert(assets_table, Asset("ATLAS", "images/avatars/self_inspect_" .. char_name .. ".xml"))
-	table.insert(assets_table, Asset("ATLAS", "images/saveslot_portraits/" .. char_name .. ".xml"))
-	table.insert(assets_table, Asset("ATLAS", "images/crafting_menu_avatars/avatar_" .. char_name .. ".xml"))
+	for _, path in ipairs(assets.CharacterPaths(char_name)) do
+		table.insert(assets_table, Asset("ATLAS", path))
+	end
 
 	mod_env.AddModCharacter(char_name, char_gender)
 end
@@ -324,4 +310,4 @@ if env.is_mim_enabled then
 	return
 end
 
-modimport("main/reskin_tool")
+require("glassicapi/internal/skinreskin").RegisterTool(skins)

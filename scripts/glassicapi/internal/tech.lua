@@ -61,9 +61,9 @@ local function reserve(fields, name, modname)
 	fields[level], fields[bonus], fields[temp] = name, name, name
 end
 
--- Builder creates its bonus setters once, when the module loads.
+-- EntityScript loads this exact key. Other spellings create separate classes and bonus setters.
 local function builder_loaded()
-	return package.loaded["components/builder"] or package.loaded["components.builder"] or package.loaded["components\\builder"]
+	return package.loaded["components/builder"]
 end
 
 local function existing_fields(except)
