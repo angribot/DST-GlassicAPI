@@ -6,6 +6,22 @@ local declarations = {}
 local groups = {}
 local ordered = {}
 local standard = {}
+standard.__index = standard
+
+function skins.DefaultBase(character)
+	return character .. "_none"
+end
+
+local function CharacterSet(characters, invalid, name)
+	local allowed = {}
+	for _, character in ipairs(characters) do
+		if invalid and not runtime.IsName(character) then
+			invalid(name .. ": expected a character name")
+		end
+		allowed[character] = true
+	end
+	return allowed
+end
 
 local function ActiveEntry(name)
 	local entry = declarations[name]
@@ -14,29 +30,37 @@ local function ActiveEntry(name)
 	end
 end
 
-function standard.Base(entry)
-	return entry.base
+function standard:Base()
+	return self.base
+end
+
+function standard:MatchesBase(base)
+	-- CanApply returns nil for an unrelated base without alternate grants.
+	return self.base == base or nil
+end
+
+function standard:AcceptItemType(skin)
+	return skin.type == "item"
 end
 
 local function Base(name)
 	local entry = declarations[name]
-	return entry and entry.policy.Base(entry, name)
+	return entry and entry:Base(name)
 end
 
 local function IsManaged(name)
 	local entry = ActiveEntry(name)
-	return entry ~= nil and entry.policy.Base(entry, name) ~= nil
+	return entry ~= nil and entry:Base(name) ~= nil
 end
 
 local function MatchesBase(name, base)
 	local entry = declarations[name]
-	-- CanApply returns nil for an unrelated base without alternate grants.
-	return entry ~= nil and (entry.policy.Base(entry, name) == base or (entry.policy.HasAlternateBase and entry.policy.HasAlternateBase(entry, base)))
+	return entry ~= nil and entry:MatchesBase(base, name)
 end
 
 function skins.CosmeticOnly(name)
 	local entry = ActiveEntry(name)
-	return entry ~= nil and entry.policy.CosmeticOnly(entry, name)
+	return entry ~= nil and entry:CosmeticOnly(name)
 end
 
 -- Keep network slots in byte order across locales and game builds.
@@ -91,7 +115,7 @@ local function AddAffinity(entry, base, name)
 		return
 	end
 	entry.affinity = base
-	if name == base .. "_none" then
+	if name == skins.DefaultBase(base) then
 		return
 	end
 	local affinity = require("skin_affinity_info")
@@ -131,7 +155,7 @@ local function Definition(name, report)
 		elseif type(skin.skins) ~= "table" or not runtime.IsName(skin.skins.normal_skin) then
 			reason = "expected non-empty skins.normal_skin"
 		end
-	elseif skin.type ~= "item" and not (entry.policy.AcceptItemType and entry.policy.AcceptItemType(entry, name, base, skin)) then
+	elseif not entry:AcceptItemType(skin, name, base) then
 		reason = "expected type 'item'"
 	end
 	-- Recheck on every use, but don't flood the log when the UI polls.
@@ -156,27 +180,27 @@ function standard.CosmeticOnly()
 	return true
 end
 
-function standard.Test(entry, name, userid)
-	return entry.owned == nil or runtime.Callback(entry.modname, name, entry.owned, userid) == true
+function standard:Test(name, userid)
+	return self.owned == nil or runtime.Callback(self.modname, name, self.owned, userid) == true
 end
 
-function standard.Allowed(entry, name, userid, character)
-	return (not entry.characters or entry.characters[character] == true) and standard.Test(entry, name, userid)
+function standard:Allowed(name, userid, character)
+	return (not self.characters or self.characters[character] == true) and self:Test(name, userid)
 end
 
-function standard.Inventory(entry, name, userid)
-	return standard.Test(entry, name, userid), 0
+function standard:Inventory(name, userid)
+	return self:Test(name, userid), 0
 end
 
 local function Owned(name, userid)
 	local entry = ActiveEntry(name)
-	return entry ~= nil and not not entry.policy.Test(entry, name, userid)
+	return entry ~= nil and not not entry:Test(name, userid)
 end
 
 local function Allowed(name, userid, character)
 	local entry = declarations[name]
 	local event = SKINS_EVENTLOCK[name]
-	return not PREFAB_SKINS_SHOULD_NOT_SELECT[name] and (not event or IsSpecialEventActive(event)) and entry.policy.Allowed(entry, name, userid, character)
+	return not PREFAB_SKINS_SHOULD_NOT_SELECT[name] and (not event or IsSpecialEventActive(event)) and entry:Allowed(name, userid, character)
 end
 
 local function CanApply(name, base, userid, character)
@@ -191,8 +215,13 @@ end
 
 local function Record(name, entry)
 	if #ordered == 0 then
-		require("glassicapi/internal/skininventory")(ordered, skins)
-		require("glassicapi/internal/skinplayers")(skins)
+		require("glassicapi/internal/skininventory").Install(ordered, skins)
+		local players = require("glassicapi/internal/skinplayers")
+		players.Install(skins)
+		require("glassicapi/internal/skinreskin").Install(skins)
+		if not TheNet:IsDedicated() then
+			require("glassicapi/internal/skinselection")(skins, players.StartingItems)
+		end
 		runtime.Env().AddSimPostInit(ValidateAll)
 		spawn.Install(skins, Allowed)
 		require("glassicapi/internal/skincrafting")(skins)
@@ -242,16 +271,10 @@ local function Register(mod_env, base, entries)
 			if not runtime.IsArray(entry.characters) then
 				Invalid(name .. ": characters must be an array")
 			end
-			characters = {}
-			for _, character in ipairs(entry.characters) do
-				if not runtime.IsName(character) then
-					Invalid(name .. ": expected a character name")
-				end
-				characters[character] = true
-			end
+			characters = CharacterSet(entry.characters, Invalid, name)
 		end
 		names[i] = name
-		pending[name] = { base = base, modname = modname, owned = entry.owned, characters = characters, policy = standard }
+		pending[name] = setmetatable({ base = base, modname = modname, owned = entry.owned, characters = characters }, standard)
 	end
 
 	-- Prefabs is still being populated. External declarations can already be
@@ -283,6 +306,7 @@ end
 
 -- The 4.99 adapter supplies its own policy, not a second registry or hooks.
 skins.declarations = declarations
+skins.CharacterSet = CharacterSet
 skins.ActiveEntry = ActiveEntry
 skins.AddAffinity = AddAffinity
 skins.Record = Record

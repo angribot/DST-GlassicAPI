@@ -18,28 +18,14 @@ local function Accepts(target, player, name)
 	return true
 end
 
-local context = {}
-
-local function InstallOwnership(skins)
-	-- GetNextSkin uses the same inventory query for cached and new choices.
-	-- Restrict that query only while vanilla is choosing for this tool.
-	local check = InventoryProxy.CheckClientOwnership
-	InventoryProxy.CheckClientOwnership = function(...)
-		local _, userid, name = ...
-		local cast = context.cast
-		if cast and cast.player.userid == userid and skins.IsManaged(name) then
-			return skins.CanPlayerApply(name, cast.base, cast.player)
-		end
-		return check(...)
-	end
-end
+local inventory = require("glassicapi/internal/skininventory")
 
 -- The 4.99 entry point also protects mod characters without any declared
 -- skins. Register one PostInit there, independent of inventory installation.
 local function RegisterTool(skins)
 	local next_skin
 	local function Cast(fn, tool, target, preview, ...)
-		local cast = context.cast
+		local cast = inventory.cast
 		local cache, prefab = tool._cached_reskinname, cast.base
 		local cached = cache[prefab]
 		if target.skinname and target.skinname ~= cached and skins.IsManaged(cached) then
@@ -81,7 +67,7 @@ local function RegisterTool(skins)
 		if not managed or (beard and beard.is_skinnable) then
 			return fn(...)
 		end
-		return runtime.WithValue(context, "cast", { player = player, base = prefab }, Cast, fn, tool, target, preview, ...)
+		return runtime.WithValue(inventory, "cast", { player = player, base = prefab }, Cast, fn, tool, target, preview, ...)
 	end
 
 	local function PostInit(inst)
@@ -106,7 +92,6 @@ local function RegisterTool(skins)
 end
 
 local function Install(skins)
-	InstallOwnership(skins)
 	local function Finish(target, name, force, ...)
 		spawn.InitItem(target, name, nil, force)
 		return ...

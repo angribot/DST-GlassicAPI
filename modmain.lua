@@ -14,12 +14,22 @@ PreloadAssets = {}
 local api = require("glassicapi")
 local assets = require("glassicapi/internal/assets")
 local skins = require("glassicapi/internal/skins")
+local presentation = require("glassicapi/internal/skinpresentation")
 local recipes = require("glassicapi/internal/recipes")
 local tech = require("glassicapi/internal/tech")
 local translation = require("glassicapi/tools/translation")
 local upvalue = require("glassicapi/upvalue")
 local ModManager = GLOBAL.ModManager
 local setmetatable = GLOBAL.setmetatable
+
+-- Only the injected helpers defer to IA's own water and land animations.
+local function update_floater_anim(inst)
+	local floater = inst.components.floater
+	if floater and floater:IsFloating() and not (floater.wateranim or floater.landanim) then
+		floater:SwitchToDefaultAnim(true)
+		floater:SwitchToFloatAnim()
+	end
+end
 
 GlassicAPI = {
 	MergeStringsToGLOBAL = api.Strings.Merge,
@@ -34,8 +44,8 @@ GlassicAPI = {
 			floater:SetSwapData(swap_data)
 		end
 	end,
-	UpdateFloaterAnim = api.Skins.UpdateFloaterAnim,
-	BasicInitFn = api.Skins.BasicInitFn,
+	UpdateFloaterAnim = update_floater_anim,
+	BasicInitFn = presentation.MakeBasicInitFn(update_floater_anim),
 }
 GLOBAL.GlassicAPI = GlassicAPI
 modimport("utils/skinhandler")
@@ -179,15 +189,15 @@ end
 ---@param mod_env table
 ---@param name string
 ---@param ingredients table
----@param tech table
+---@param level table
 ---@param config? table
 ---@param filters? table
-local function add_recipe(mod_env, name, ingredients, tech, config, filters)
+local function add_recipe(mod_env, name, ingredients, level, config, filters)
 	init_recipe_print("AddRecipe", name)
 	require("recipe")
 	---@diagnostic disable-next-line lowercase-global
 	GLOBAL.mod_protect_Recipe = false
-	local rec = GLOBAL.Recipe2(name, ingredients, tech, config)
+	local rec = GLOBAL.Recipe2(name, ingredients, level, config)
 
 	if not rec.is_deconstruction_recipe then
 		local default_filter = get_default_recipe_filter(config)
@@ -212,36 +222,33 @@ end
 
 ------------------------------------------------------------------------------------------------------------
 
-local function do_sorting(mod_env, a, b, filter_name, offset)
-	local filter = GLOBAL.CRAFTING_FILTERS[filter_name]
-	if not filter or type(filter.recipes) ~= "table" or type(filter.default_sort_values) ~= "table" then
+local function do_sorting(mod_env, a, b, filter_name, offset, require_anchor)
+	local filter = recipes.GetSortableFilter(filter_name)
+	if not filter or (require_anchor and not table.reverselookup(filter.recipes, b)) then
 		return
 	end
 
-	local recipes = filter.recipes
+	local order = filter.recipes
 	mod_env.AddRecipeToFilter(a, filter_name)
-	table.removearrayvalue(recipes, a)
-	local target_position = table.reverselookup(recipes, b)
-	table.insert(recipes, target_position and target_position + offset or #recipes + 1, a)
-	filter.default_sort_values = table.invert(recipes)
+	table.removearrayvalue(order, a)
+	local target_position = table.reverselookup(order, b)
+	table.insert(order, target_position and target_position + offset or #order + 1, a)
+	filter.default_sort_values = table.invert(order)
 end
 
-local function try_sorting(mod_env, a, b, filter_type, offset)
-	if type(a) ~= "string" or a == "" then
-		GLOBAL.error(mod_env.modname .. ": GlassicAPI recipe sorting requires a non-empty recipe name for a")
-	elseif type(b) ~= "string" or b == "" then
-		GLOBAL.error(mod_env.modname .. ": GlassicAPI recipe sorting requires a non-empty recipe name for b")
-	elseif a == b then
-		GLOBAL.error(mod_env.modname .. ": GlassicAPI recipe sorting requires different recipe names for a and b")
-	end
+local sort_errors = {
+	a = ": GlassicAPI recipe sorting requires a non-empty recipe name for a",
+	b = ": GlassicAPI recipe sorting requires a non-empty recipe name for b",
+	same = ": GlassicAPI recipe sorting requires different recipe names for a and b",
+}
 
+local function try_sorting(mod_env, a, b, filter_type, offset)
+	recipes.CheckSortNames(mod_env, a, b, sort_errors)
 	if filter_type ~= nil then
-		do_sorting(mod_env, a, b, filter_type, offset)
+		do_sorting(mod_env, a, b, filter_type, offset, false)
 	else
-		for filter_name, filter in pairs(GLOBAL.CRAFTING_FILTERS) do
-			if type(filter.recipes) == "table" and table.reverselookup(filter.recipes, b) then
-				do_sorting(mod_env, a, b, filter_name, offset)
-			end
+		for filter_name in pairs(GLOBAL.CRAFTING_FILTERS) do
+			do_sorting(mod_env, a, b, filter_name, offset, true)
 		end
 	end
 end
@@ -283,12 +290,12 @@ local ENV_API = {
 }
 
 local bind_function = require("glassicapi/internal/runtime").Bind
-local function bind(api, mod_env)
+local function bind(target, mod_env)
 	for name, fn in GLOBAL.pairs(ENV_API) do
-		api[name] = bind_function(mod_env, fn)
+		target[name] = bind_function(mod_env, fn)
 	end
-	api.SkinHandler = BindSkinHandler(mod_env)
-	return api
+	target.SkinHandler = BindSkinHandler(mod_env)
+	return target
 end
 
 bind(GlassicAPI, env)

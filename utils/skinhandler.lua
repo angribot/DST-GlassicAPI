@@ -7,6 +7,7 @@ local spawn = require("glassicapi/internal/skinspawn")
 -- Only 4.x CheckOwnership calls predicates without a user ID. The latest
 -- and full inventory queries still use the local user.
 local legacy = { anonymous_local = true }
+legacy.__index = legacy
 local vanilla_unlocks = {}
 local entries = skins.declarations
 local official = {}
@@ -39,11 +40,14 @@ function legacy.Base(entry, name)
 	return entry.base
 end
 
-function legacy.HasAlternateBase(entry, base)
-	return entry.bases and entry.bases[base] == true
+function legacy:MatchesBase(base, name)
+	return self:Base(name) == base or (self.bases and self.bases[base] == true)
 end
 
-function legacy.AcceptItemType(entry, name, base, skin)
+function legacy.AcceptItemType(entry, skin, name, base)
+	if skin.type == "item" then
+		return true
+	end
 	-- CreatePrefabSkin defaults an omitted type to "base".
 	if skin.type ~= "base" or skin.skins then
 		return false
@@ -87,7 +91,7 @@ local function validate_entry(entry, name, userid)
 	if entry.characters and userid and not can_use(name, player_from_id(userid)) then
 		return false
 	end
-	return entry.policy.Test(entry, name, userid)
+	return entry:Test(name, userid)
 end
 
 local function validate(name, userid)
@@ -99,7 +103,7 @@ local function validate(name, userid)
 end
 
 function legacy.CosmeticOnly(entry, name)
-	return entry.protected or vanilla_unlocks[skins.Base(name)] == true
+	return entry.protected or vanilla_unlocks[entry:Base(name)] == true
 end
 
 function legacy.Allowed(entry, name, userid, character)
@@ -115,7 +119,7 @@ end
 local function grant(modname, name, test, base)
 	local entry = entries[name]
 	if not entry then
-		entry = { modname = modname, policy = legacy }
+		entry = GLOBAL.setmetatable({ modname = modname }, legacy)
 		skins.Record(name, entry)
 	end
 	entry.test = type(test) == "function" and test or nil
@@ -147,17 +151,14 @@ end
 
 local function set_exclusive(name, characters)
 	local entry = entries[name]
-	if entry and entry.policy ~= legacy then
+	if entry and GLOBAL.getmetatable(entry) ~= legacy then
 		return
 	end
 	local allowed
 	if type(characters) == "string" then
 		allowed = { [characters] = true }
 	elseif characters then
-		allowed = {}
-		for _, character in ipairs(characters) do
-			allowed[character] = true
-		end
+		allowed = skins.CharacterSet(characters)
 	end
 	if entry then
 		entry.characters = allowed
@@ -168,7 +169,7 @@ end
 
 local function remove(name)
 	local entry = entries[name]
-	if entry and entry.policy == legacy then
+	if entry and GLOBAL.getmetatable(entry) == legacy then
 		-- Keep the indexed slot, just as 4.x kept PREFAB_SKINS intact.
 		entry.removed = true
 		entry.test = nil
@@ -182,7 +183,7 @@ local function check(modname, name)
 		GLOBAL.error(modname .. ": expected a non-empty skin name")
 	end
 	local entry = entries[name]
-	if entry and entry.policy ~= legacy then
+	if entry and GLOBAL.getmetatable(entry) ~= legacy then
 		GLOBAL.error(name .. " already registered by " .. entry.modname .. "; requested by " .. modname)
 	end
 end

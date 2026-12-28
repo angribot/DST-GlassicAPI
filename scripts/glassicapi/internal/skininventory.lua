@@ -1,10 +1,12 @@
 -- A nil result delegates to the existing inventory chain, including all its
 -- return values. A false result is a definitive ownership denial.
-return function(ordered, skins)
+local inventory = {}
+
+function inventory.Install(ordered, skins)
 	local function Query(name, userid)
 		local entry = skins.ActiveEntry(name)
 		if entry then
-			return entry.policy.Inventory(entry, name, userid)
+			return entry:Inventory(name, userid)
 		end
 	end
 	local function AddOwned(items, ...)
@@ -27,8 +29,11 @@ return function(ordered, skins)
 		local name = select(2, ...)
 		local entry = skins.ActiveEntry(name)
 		if entry then
-			local userid = not entry.policy.anonymous_local and TheNet:GetUserID() or nil
-			local result = entry.policy.Inventory(entry, name, userid)
+			if inventory.ignore_managed_ownership and entry:CosmeticOnly(name) then
+				return false
+			end
+			local userid = not entry.anonymous_local and TheNet:GetUserID() or nil
+			local result = entry:Inventory(name, userid)
 			if result ~= nil then
 				return result
 			end
@@ -39,6 +44,15 @@ return function(ordered, skins)
 	local client = InventoryProxy.CheckClientOwnership
 	InventoryProxy.CheckClientOwnership = function(...)
 		local _, userid, name = ...
+		-- Gameplay unlocks take precedence over the tool's scoped view of
+		-- ownership, which in turn precedes ordinary inventory grants.
+		if inventory.ignore_managed_ownership and skins.CosmeticOnly(name) then
+			return false
+		end
+		local cast = inventory.cast
+		if cast and cast.player.userid == userid and skins.IsManaged(name) then
+			return skins.CanPlayerApply(name, cast.base, cast.player)
+		end
 		local result = Query(name, userid)
 		if result ~= nil then
 			return result
@@ -56,7 +70,7 @@ return function(ordered, skins)
 			if skins.IsManaged(name) and not skins.Definition(name) then
 				return false, 0
 			end
-			local result, modified = entry.policy.Inventory(entry, name, TheNet:GetUserID())
+			local result, modified = entry:Inventory(name, TheNet:GetUserID())
 			if result ~= nil then
 				return result, modified
 			end
@@ -64,3 +78,5 @@ return function(ordered, skins)
 		return latest(...)
 	end
 end
+
+return inventory

@@ -1,18 +1,36 @@
 local runtime = require("glassicapi/internal/runtime")
 
-local function sort(mod_env, a, b, filter_name, offset)
+local function check_sort_names(mod_env, a, b, errors)
 	if not runtime.IsName(a) then
-		error(mod_env.modname .. ": Recipes: a must be a non-empty recipe name")
+		error(mod_env.modname .. errors.a)
 	elseif not runtime.IsName(b) then
-		error(mod_env.modname .. ": Recipes: b must be a non-empty recipe name")
+		error(mod_env.modname .. errors.b)
 	elseif a == b then
-		error(mod_env.modname .. ": Recipes: a and b must be different recipe names")
-	elseif not runtime.IsName(filter_name) then
+		error(mod_env.modname .. errors.same)
+	end
+end
+
+local function get_sortable_filter(filter_name)
+	local filter = CRAFTING_FILTERS[filter_name]
+	if filter and type(filter.recipes) == "table" and type(filter.default_sort_values) == "table" then
+		return filter
+	end
+end
+
+local sort_errors = {
+	a = ": Recipes: a must be a non-empty recipe name",
+	b = ": Recipes: b must be a non-empty recipe name",
+	same = ": Recipes: a and b must be different recipe names",
+}
+
+local function sort(mod_env, a, b, filter_name, offset)
+	check_sort_names(mod_env, a, b, sort_errors)
+	if not runtime.IsName(filter_name) then
 		error(mod_env.modname .. ": Recipes: filter must be a non-empty string")
 	end
 
-	local filter = CRAFTING_FILTERS[filter_name]
-	if not filter or type(filter.recipes) ~= "table" or type(filter.default_sort_values) ~= "table" then
+	local filter = get_sortable_filter(filter_name)
+	if not filter then
 		return false
 	end
 
@@ -75,6 +93,8 @@ local function hide_from_search(mod_env, name)
 end
 
 return {
+	CheckSortNames = check_sort_names,
+	GetSortableFilter = get_sortable_filter,
 	SetHidden = set_hidden,
 	bound = {
 		SortBefore = sort_before,

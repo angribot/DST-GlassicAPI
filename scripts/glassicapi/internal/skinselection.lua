@@ -34,7 +34,7 @@ local function InstallBases(skins, allowed)
 			items = shallowcopy(items)
 			items.base = self.selected_skins.base
 		elseif not items.base and skins.HasSkins(character) and self.have_base_option then
-			items.base = character .. "_none"
+			items.base = skins.DefaultBase(character)
 		end
 		return presets(self, items, ...)
 	end
@@ -89,7 +89,7 @@ local function InstallPresets(skins, allowed)
 		local update = list.update_fn
 		list.update_fn = function(context, row, data, ...)
 			if data then
-				row.base_icon:SetItem(allowed(character, data.base) and data.base or character .. "_none")
+				row.base_icon:SetItem(allowed(character, data.base) and data.base or skins.DefaultBase(character))
 			end
 			return update(context, row, data, ...)
 		end
@@ -182,7 +182,7 @@ local function InstallRequests(skins, allowed, starting_items)
 	net.SendLobbyCharacterRequestToServer = function(...)
 		local self, character, name = ...
 		if not allowed(character, name) then
-			return lobby(self, character, character .. "_none", select(4, ...))
+			return lobby(self, character, skins.DefaultBase(character), select(4, ...))
 		end
 		return lobby(...)
 	end
@@ -196,13 +196,13 @@ local function InstallRequests(skins, allowed, starting_items)
 			local checked = starting_items(skins, self:GetUserID(), character, items)
 			if checked ~= items then
 				if not accepted then
-					name = character .. "_none"
+					name = skins.DefaultBase(character)
 				end
 				return spawn(self, character, name, body, hand, legs, feet, checked, select(9, ...))
 			end
 		end
 		if not accepted then
-			return spawn(self, character, character .. "_none", select(4, ...))
+			return spawn(self, character, skins.DefaultBase(character), select(4, ...))
 		end
 		return spawn(...)
 	end

@@ -101,7 +101,7 @@ local function owner(id)
 end
 
 -- Let AddAction validate non-functions and ActionHandler handle fixed states.
-local function Callback(modname, id, value)
+local function WrapCallback(modname, id, value)
 	if type(value) ~= "function" then
 		return value
 	end
@@ -129,7 +129,7 @@ local function Register(mod_env, id, def)
 		check_collectors(modname, id, def.collectors)
 	end
 
-	local action = mod_env.AddAction(id, def.str, Callback(modname, id, def.fn))
+	local action = mod_env.AddAction(id, def.str, WrapCallback(modname, id, def.fn))
 	owners[id] = modname
 	if def.priority ~= nil then
 		action.priority = def.priority
@@ -137,7 +137,7 @@ local function Register(mod_env, id, def)
 	if def.collectors then
 		add_collectors(mod_env, action, def.collectors)
 	end
-	local handler = ActionHandler(action, Callback(modname, id, def.state))
+	local handler = ActionHandler(action, WrapCallback(modname, id, def.state))
 	mod_env.AddStategraphActionHandler("wilson", handler)
 	mod_env.AddStategraphActionHandler("wilson_client", handler)
 	return action
