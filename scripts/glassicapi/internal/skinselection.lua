@@ -1,5 +1,14 @@
 local runtime = require("glassicapi/internal/runtime")
 
+local function FilterChoices(allowed, character, prefab, choices, ...)
+	for i = #choices, 1, -1 do
+		if not allowed(character, choices[i], prefab) then
+			table.remove(choices, i)
+		end
+	end
+	return choices, ...
+end
+
 local function InstallBases(skins, allowed)
 	local Loadout = require("widgets/redux/loadoutselect")
 	local load = Loadout._LoadSavedSkins
@@ -52,19 +61,11 @@ local function InstallBases(skins, allowed)
 		return close(self, ...)
 	end
 
-	local function FilterRandom(character, choices, ...)
-		for i = #choices, 1, -1 do
-			if not allowed(character, choices[i]) then
-				table.remove(choices, i)
-			end
-		end
-		return choices, ...
-	end
 	local ProfileClass = require("playerprofile")
 	local options = ProfileClass.GetSkinsForPrefab
 	ProfileClass.GetSkinsForPrefab = function(self, prefab, ...)
 		if skins.HasSkins(prefab) and skins.IsCharacter(prefab) then
-			return FilterRandom(prefab, options(self, prefab, ...))
+			return FilterChoices(allowed, prefab, nil, options(self, prefab, ...))
 		end
 		return options(self, prefab, ...)
 	end
@@ -138,25 +139,23 @@ local function InstallExplorer(skins, allowed)
 end
 
 local function InstallStartingItems(skins, allowed)
-	local function FilterOptions(character, prefab, options, ...)
-		for i = #options, 1, -1 do
-			if not allowed(character, options[i].item, prefab) then
-				table.remove(options, i)
-			end
-		end
-		return options, ...
+	local function AllowedOption(character, option, prefab)
+		return allowed(character, option.item, prefab)
 	end
 
 	local Popup = require("screens/redux/defaultskinselection")
 	local choices = Popup.GetSkinsList
 	Popup.GetSkinsList = function(self, prefab, ...)
 		if skins.HasSkins(prefab) then
-			return FilterOptions(self.character, prefab, choices(self, prefab, ...))
+			return FilterChoices(AllowedOption, self.character, prefab, choices(self, prefab, ...))
 		end
 		return choices(self, prefab, ...)
 	end
 
 	local function HasOptions(character, prefab)
+		if not skins.HasSkins(prefab) then
+			return true
+		end
 		for _, name in ipairs(PREFAB_SKINS[prefab]) do
 			if allowed(character, name, prefab) then
 				return true
@@ -165,22 +164,13 @@ local function InstallStartingItems(skins, allowed)
 		return false
 	end
 
-	local function FilterItems(character, items, ...)
-		for i = #items, 1, -1 do
-			if skins.HasSkins(items[i]) and not HasOptions(character, items[i]) then
-				table.remove(items, i)
-			end
-		end
-		return items, ...
-	end
-
 	-- The bonus-inclusive list is a fresh copy used for skin selection,
 	-- not the starting inventory definition or the character's item icons.
 	local starting = GetUniquePotentialCharacterStartingInventoryItems
 	GetUniquePotentialCharacterStartingInventoryItems = function(character, ...)
 		local with_bonus_items = ...
 		if with_bonus_items then
-			return FilterItems(character, starting(character, ...))
+			return FilterChoices(HasOptions, character, nil, starting(character, ...))
 		end
 		return starting(character, ...)
 	end

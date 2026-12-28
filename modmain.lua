@@ -19,7 +19,7 @@ local tech = require("glassicapi/internal/tech")
 local translation = require("glassicapi/tools/translation")
 local upvalue = require("glassicapi/upvalue")
 local ModManager = GLOBAL.ModManager
-local assert, setmetatable = GLOBAL.assert, GLOBAL.setmetatable
+local setmetatable = GLOBAL.setmetatable
 
 GlassicAPI = {
 	MergeStringsToGLOBAL = api.Strings.Merge,
@@ -28,7 +28,12 @@ GlassicAPI = {
 	MergeSpeechFile = translation.MergeSpeechFile,
 	MakePOTFromStrings = translation.MakePOTFromStrings,
 	UpvalueUtil = { parant = modname, GetUpvalue = upvalue.GetUpvalue, SetUpvalue = upvalue.SetUpvalue },
-	SetFloatData = api.Skins.SetFloatData,
+	SetFloatData = function(inst, swap_data)
+		local floater = inst.components.floater
+		if floater and swap_data then
+			floater:SetSwapData(swap_data)
+		end
+	end,
 	UpdateFloaterAnim = api.Skins.UpdateFloaterAnim,
 	BasicInitFn = api.Skins.BasicInitFn,
 }
@@ -222,9 +227,13 @@ local function do_sorting(mod_env, a, b, filter_name, offset)
 end
 
 local function try_sorting(mod_env, a, b, filter_type, offset)
-	assert(type(a) == "string" and a ~= "", "GlassicAPI recipe sorting requires a non-empty recipe name for a")
-	assert(type(b) == "string" and b ~= "", "GlassicAPI recipe sorting requires a non-empty recipe name for b")
-	assert(a ~= b, "GlassicAPI recipe sorting requires different recipe names for a and b")
+	if type(a) ~= "string" or a == "" then
+		GLOBAL.error(mod_env.modname .. ": GlassicAPI recipe sorting requires a non-empty recipe name for a")
+	elseif type(b) ~= "string" or b == "" then
+		GLOBAL.error(mod_env.modname .. ": GlassicAPI recipe sorting requires a non-empty recipe name for b")
+	elseif a == b then
+		GLOBAL.error(mod_env.modname .. ": GlassicAPI recipe sorting requires different recipe names for a and b")
+	end
 
 	if filter_type ~= nil then
 		do_sorting(mod_env, a, b, filter_type, offset)
@@ -278,7 +287,7 @@ local function bind(api, mod_env)
 	for name, fn in GLOBAL.pairs(ENV_API) do
 		api[name] = bind_function(mod_env, fn)
 	end
-	api.SkinHandler = BindSkinHandler(mod_env, bind_function)
+	api.SkinHandler = BindSkinHandler(mod_env)
 	return api
 end
 

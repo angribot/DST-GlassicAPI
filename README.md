@@ -28,6 +28,7 @@ Use `GA` in `modimport` files. In prefabs, use `require("glassicapi")` for share
 | --- | --- |
 | `InitCharacterAssets`, `InitMinimapAtlas`, `RegisterItemAtlas` | Create `Assets` first. Call `GA.Assets.RegisterCharacter`, `RegisterMinimapAtlas` or `RegisterItemAtlas` without the asset table. |
 | `SkinHandler.AddModSkins` | Call `GA.Skins.Register(base, entries)` before prefab construction. Use `{name = id}`, `characters` instead of `exclusive_char`, and `owned(userid)` instead of `test_fn(name, userid)`. Keep supplying `CreatePrefabSkin` definitions via `PrefabFiles`. |
+| `SetFloatData(inst, swap_data)` | Call `inst.components.floater:SetSwapData(swap_data)` when both the component and swap data are present. |
 | `AddTech`, `MergeTechBonus` | `GA.Tech.Register` takes an array of declarations. Register bonus types before loading Builder. `GA.Tech.ExtendTree` requires an existing tree. |
 | `AddRecipe`, `RecipeSortBefore/After` | Use vanilla recipe registration and `GA.Recipes.HideFromSearch` as needed. `GA.Recipes.SortBefore/After` require a named filter with both recipes already in it. |
 | `COMMON_ACTION`, `ShellComponent` | Use `GA.Actions.Register` with unique IDs and existing components. Keep existing component names; use `glassicaction` only for a new marker. |

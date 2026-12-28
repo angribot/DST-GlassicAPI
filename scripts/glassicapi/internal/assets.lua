@@ -116,7 +116,6 @@ return {
 	NewAtlasParser = new_atlas_parser,
 	RegisterAtlasImages = register_atlas_images,
 	bound = {
-		LocalPath = local_path,
 		RegisterItemAtlas = register_item_atlas,
 		RegisterMinimapAtlas = register_minimap_atlas,
 		RegisterCharacter = register_character,

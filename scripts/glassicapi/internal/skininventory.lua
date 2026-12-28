@@ -1,10 +1,16 @@
 -- A nil result delegates to the existing inventory chain, including all its
 -- return values. A false result is a definitive ownership denial.
-return function(ordered, query)
+return function(ordered, skins)
+	local function Query(name, userid)
+		local entry = skins.ActiveEntry(name)
+		if entry then
+			return entry.policy.Inventory(entry, name, userid)
+		end
+	end
 	local function AddOwned(items, ...)
 		local userid = TheNet:GetUserID()
 		for _, name in ipairs(ordered) do
-			if query(name, userid) then
+			if Query(name, userid) then
 				items[#items + 1] = { item_type = name, modified_time = 0, item_id = "1" }
 			end
 		end
@@ -18,9 +24,14 @@ return function(ordered, query)
 
 	local check = InventoryProxy.CheckOwnership
 	InventoryProxy.CheckOwnership = function(...)
-		local result = query(select(2, ...), nil, "local")
-		if result ~= nil then
-			return result
+		local name = select(2, ...)
+		local entry = skins.ActiveEntry(name)
+		if entry then
+			local userid = not entry.policy.anonymous_local and TheNet:GetUserID() or nil
+			local result = entry.policy.Inventory(entry, name, userid)
+			if result ~= nil then
+				return result
+			end
 		end
 		return check(...)
 	end
@@ -28,7 +39,7 @@ return function(ordered, query)
 	local client = InventoryProxy.CheckClientOwnership
 	InventoryProxy.CheckClientOwnership = function(...)
 		local _, userid, name = ...
-		local result = query(name, userid)
+		local result = Query(name, userid)
 		if result ~= nil then
 			return result
 		end
@@ -37,9 +48,18 @@ return function(ordered, query)
 
 	local latest = InventoryProxy.CheckOwnershipGetLatest
 	InventoryProxy.CheckOwnershipGetLatest = function(...)
-		local result, modified = query(select(2, ...), nil, "latest")
-		if result ~= nil then
-			return result, modified
+		local name = select(2, ...)
+		local entry = skins.ActiveEntry(name)
+		if entry then
+			-- Vanilla recipe selectors build their candidates here. Clothing
+			-- grants without an indexed prefab don't need a definition.
+			if skins.IsManaged(name) and not skins.Definition(name) then
+				return false, 0
+			end
+			local result, modified = entry.policy.Inventory(entry, name, TheNet:GetUserID())
+			if result ~= nil then
+				return result, modified
+			end
 		end
 		return latest(...)
 	end

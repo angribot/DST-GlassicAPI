@@ -7,33 +7,36 @@ local groups = {}
 local ordered = {}
 local standard = {}
 
--- A 4.x grant can precede both the index and the prefab, or be clothing
--- with no prefab at all. Never cache the result across prefab reloads.
+local function ActiveEntry(name)
+	local entry = declarations[name]
+	if entry and not entry.removed then
+		return entry
+	end
+end
+
+function standard.Base(entry)
+	return entry.base
+end
+
 local function Base(name)
 	local entry = declarations[name]
-	if entry and (not entry.base or entry.bases) then
-		local skin = Prefabs[name]
-		if skin and skin.is_skin and (not entry.bases or entry.bases[skin.base_prefab]) then
-			return skin.base_prefab
-		end
-	end
-	return entry and entry.base
+	return entry and entry.policy.Base(entry, name)
 end
 
 local function IsManaged(name)
-	local entry = declarations[name]
-	return entry ~= nil and not entry.removed and Base(name) ~= nil
+	local entry = ActiveEntry(name)
+	return entry ~= nil and entry.policy.Base(entry, name) ~= nil
 end
 
 local function MatchesBase(name, base)
 	local entry = declarations[name]
-	return entry ~= nil and (Base(name) == base or (entry.bases and entry.bases[base] == true))
+	-- CanApply returns nil for an unrelated base without alternate grants.
+	return entry ~= nil and (entry.policy.Base(entry, name) == base or (entry.policy.HasAlternateBase and entry.policy.HasAlternateBase(entry, base)))
 end
 
--- Only legacy grants for mod products retain 4.x gameplay unlocks.
 function skins.CosmeticOnly(name)
-	local entry = declarations[name]
-	return entry ~= nil and not entry.removed and entry.policy.CosmeticOnly(entry, name)
+	local entry = ActiveEntry(name)
+	return entry ~= nil and entry.policy.CosmeticOnly(entry, name)
 end
 
 -- Keep network slots in byte order across locales and game builds.
@@ -83,6 +86,22 @@ local function IsCharacter(base)
 	return table.contains(DST_CHARACTERLIST, base) or table.contains(MODCHARACTERLIST, base)
 end
 
+local function AddAffinity(entry, base, name)
+	if entry.affinity == base then
+		return
+	end
+	entry.affinity = base
+	if name == base .. "_none" then
+		return
+	end
+	local affinity = require("skin_affinity_info")
+	local list = affinity[base] or {}
+	if not table.contains(list, name) then
+		list[#list + 1] = name
+	end
+	affinity[base] = list
+end
+
 -- Resource registration can replace either prefab without reloading this
 -- module. Use the live definitions, including characters registered after us.
 local function Definition(name, report)
@@ -102,18 +121,17 @@ local function Definition(name, report)
 	elseif skin.base_prefab ~= base then
 		reason = "wrong base_prefab: " .. tostring(skin.base_prefab)
 	elseif IsCharacter(base) then
+		-- AddModCharacter may run after declaration but before the wardrobe
+		-- first asks for bases, even before SimPostInit.
+		if PREFAB_SKINS_IDS[base] and PREFAB_SKINS_IDS[base][name] then
+			AddAffinity(entry, base, name)
+		end
 		if skin.type ~= "base" then
 			reason = "expected type 'base'"
 		elseif type(skin.skins) ~= "table" or not runtime.IsName(skin.skins.normal_skin) then
 			reason = "expected non-empty skins.normal_skin"
 		end
-	elseif entry.policy ~= standard and skin.type == "base" and not skin.skins then
-		-- CreatePrefabSkin defaults a missing type to "base". Don't edit the prefab.
-		if not entry.warned then
-			print(("[%s] Legacy item skin '%s' for '%s': specify type 'item' before migration"):format(entry.modname, name, base))
-			entry.warned = true
-		end
-	elseif skin.type ~= "item" then
+	elseif skin.type ~= "item" and not (entry.policy.AcceptItemType and entry.policy.AcceptItemType(entry, name, base, skin)) then
 		reason = "expected type 'item'"
 	end
 	-- Recheck on every use, but don't flood the log when the UI polls.
@@ -146,16 +164,13 @@ function standard.Allowed(entry, name, userid, character)
 	return (not entry.characters or entry.characters[character] == true) and standard.Test(entry, name, userid)
 end
 
-function standard.Inventory(entry, name, userid, query)
-	if query then
-		userid = TheNet:GetUserID()
-	end
+function standard.Inventory(entry, name, userid)
 	return standard.Test(entry, name, userid), 0
 end
 
 local function Owned(name, userid)
-	local entry = declarations[name]
-	return entry ~= nil and not entry.removed and not not entry.policy.Test(entry, name, userid)
+	local entry = ActiveEntry(name)
+	return entry ~= nil and not not entry.policy.Test(entry, name, userid)
 end
 
 local function Allowed(name, userid, character)
@@ -168,17 +183,6 @@ local function CanApply(name, base, userid, character)
 	return Definition(name) ~= nil and MatchesBase(name, base) and Allowed(name, userid, character)
 end
 
-local function InInventory(name, userid, query)
-	local entry = declarations[name]
-	if entry and not entry.removed then
-		-- Vanilla builds recipe candidates through CheckOwnershipGetLatest.
-		if query == "latest" and IsManaged(name) and not Definition(name) then
-			return false, 0
-		end
-		return entry.policy.Inventory(entry, name, userid, query)
-	end
-end
-
 local function ValidateAll()
 	for _, name in ipairs(ordered) do
 		Definition(name, true)
@@ -187,7 +191,7 @@ end
 
 local function Record(name, entry)
 	if #ordered == 0 then
-		require("glassicapi/internal/skininventory")(ordered, InInventory)
+		require("glassicapi/internal/skininventory")(ordered, skins)
 		require("glassicapi/internal/skinplayers")(skins)
 		runtime.Env().AddSimPostInit(ValidateAll)
 		spawn.Install(skins, Allowed)
@@ -267,14 +271,20 @@ local function Register(mod_env, base, entries)
 		end
 	end
 
+	local character = IsCharacter(base)
 	for _, name in ipairs(names) do
 		Record(name, pending[name])
+		if character then
+			AddAffinity(pending[name], base, name)
+		end
 	end
 	IndexGroup(base, names, modname)
 end
 
 -- The 4.99 adapter supplies its own policy, not a second registry or hooks.
 skins.declarations = declarations
+skins.ActiveEntry = ActiveEntry
+skins.AddAffinity = AddAffinity
 skins.Record = Record
 skins.IndexGroup = IndexGroup
 skins.IsCharacter = IsCharacter
@@ -295,7 +305,6 @@ skins.shared = {
 	Owned = Owned,
 	CanApply = CanApply,
 	BasicInitFn = presentation.BasicInitFn,
-	SetFloatData = presentation.SetFloatData,
 	UpdateFloaterAnim = presentation.UpdateFloaterAnim,
 }
 skins.bound = {

@@ -89,7 +89,7 @@ local function RegisterTool(skins)
 			local caster = inst.components.spellcaster
 			if not next_skin then
 				local upvalue = require("glassicapi/upvalue")
-				next_skin = upvalue.GetUpvalue(caster.can_cast_fn, "GetNextSkin") or upvalue.GetUpvalue(caster.spell, "GetNextSkin")
+				next_skin = upvalue.GetUpvalue(caster.can_cast_fn, "GetNextSkin")
 			end
 			local can_cast, spell = caster.can_cast_fn, caster.spell
 			caster:SetCanCastFn(function(...)

@@ -4,10 +4,11 @@
 local skins = require("glassicapi/internal/skins")
 local runtime = require("glassicapi/internal/runtime")
 local spawn = require("glassicapi/internal/skinspawn")
-local legacy = {}
+-- Only 4.x CheckOwnership calls predicates without a user ID. The latest
+-- and full inventory queries still use the local user.
+local legacy = { anonymous_local = true }
 local vanilla_unlocks = {}
 local entries = skins.declarations
-local affinity = require("skin_affinity_info")
 local official = {}
 local pending = {}
 local pairs, ipairs, type = GLOBAL.pairs, GLOBAL.ipairs, GLOBAL.type
@@ -24,6 +25,34 @@ for _, recipe in pairs(GLOBAL.AllRecipes) do
 	if recipe.unlocks_from_skin then
 		vanilla_unlocks[recipe.product] = true
 	end
+end
+
+-- A grant can precede the prefab or cover several indexed bases. Resolve
+-- against the live prefab each time, including after asset reloads.
+function legacy.Base(entry, name)
+	if not entry.base or entry.bases then
+		local skin = GLOBAL.Prefabs[name]
+		if skin and skin.is_skin and (not entry.bases or entry.bases[skin.base_prefab]) then
+			return skin.base_prefab
+		end
+	end
+	return entry.base
+end
+
+function legacy.HasAlternateBase(entry, base)
+	return entry.bases and entry.bases[base] == true
+end
+
+function legacy.AcceptItemType(entry, name, base, skin)
+	-- CreatePrefabSkin defaults an omitted type to "base".
+	if skin.type ~= "base" or skin.skins then
+		return false
+	end
+	if not entry.warned then
+		GLOBAL.print(("[%s] Legacy item skin '%s' for '%s': specify type 'item' before migration"):format(entry.modname, name, base))
+		entry.warned = true
+	end
+	return true
 end
 
 local function can_use(name, character)
@@ -62,8 +91,8 @@ local function validate_entry(entry, name, userid)
 end
 
 local function validate(name, userid)
-	local entry = entries[name]
-	if not entry or entry.removed then
+	local entry = skins.ActiveEntry(name)
+	if not entry then
 		return nil
 	end
 	return validate_entry(entry, name, userid)
@@ -77,10 +106,7 @@ function legacy.Allowed(entry, name, userid, character)
 	return can_use(name, character) and not not validate_entry(entry, name, userid)
 end
 
-function legacy.Inventory(entry, name, userid, query)
-	if query == "latest" then
-		userid = GLOBAL.TheNet:GetUserID()
-	end
+function legacy.Inventory(entry, name, userid)
 	if validate_entry(entry, name, userid) then
 		return true, -2333
 	end
@@ -193,23 +219,20 @@ local function add_group(mod_env, data)
 	end
 	for base, list in pairs(data) do
 		local batch, seen = {}, {}
-		local character = table.contains(GLOBAL.GetActiveCharacterList(), base)
+		local character = skins.IsCharacter(base)
 		for _, value in ipairs(list) do
 			local name = skin_name(value)
 			if not official[name] then
 				local record = type(value) == "table" and value or nil
-				grant(modname, name, record and record.test_fn, base)
+				local entry = grant(modname, name, record and record.test_fn, base)
 				pending[name] = nil
 				set_exclusive(name, record and record.exclusive_char)
 				if not seen[name] and not (GLOBAL.PREFAB_SKINS[base] and table.contains(GLOBAL.PREFAB_SKINS[base], name)) then
 					batch[#batch + 1] = name
 					seen[name] = true
 				end
-				if character and name ~= base .. "_none" then
-					affinity[base] = affinity[base] or {}
-					if not table.contains(affinity[base], name) then
-						table.insert(affinity[base], name)
-					end
+				if character then
+					skins.AddAffinity(entry, base, name)
 				end
 			end
 		end
@@ -222,10 +245,10 @@ local function add_group(mod_env, data)
 	end
 end
 
-function BindSkinHandler(mod_env, bind)
+function BindSkinHandler(mod_env)
 	return {
 		GetModSkins = get_mod_skins,
-		AddModSkin = bind(mod_env, add),
+		AddModSkin = runtime.Bind(mod_env, add),
 		RemoveModSkin = remove,
 		IsModSkin = validate,
 		IsValidModSkin = validate,
@@ -234,7 +257,7 @@ function BindSkinHandler(mod_env, bind)
 		SetCharacterExclusiveSkin = set_exclusive,
 		DoesCharacterHaveSkin = can_use,
 		DoesCharacterHasSkin = can_use,
-		AddModSkins = bind(mod_env, add_group),
-		SetRarity = bind(mod_env, skins.bound.SetRarity),
+		AddModSkins = runtime.Bind(mod_env, add_group),
+		SetRarity = runtime.Bind(mod_env, skins.bound.SetRarity),
 	}
 end
