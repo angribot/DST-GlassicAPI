@@ -64,10 +64,10 @@ local function InstallTool(skins)
 		return Restore(previous, oldbase, pcall(fn, ...))
 	end
 
-	local function PostInit(inst, legacy_cast)
+	local function PostInit(inst)
 		if TheWorld.ismastersim then
 			local caster = inst.components.spellcaster
-			local can_cast, spell = legacy_cast or caster.can_cast_fn, caster.spell
+			local can_cast, spell = caster.can_cast_fn, caster.spell
 			caster:SetCanCastFn(function(...)
 				local player, target = ...
 				return Choose(can_cast, inst, player, target, ...)
@@ -78,12 +78,7 @@ local function InstallTool(skins)
 			end)
 		end
 	end
-	-- In 4.99 the library already has a tool PostInit for old mod characters.
-	if skins.legacy.tool then
-		skins.legacy.tool(PostInit)
-	else
-		require("glassicapi/internal/runtime").Env().AddPrefabPostInit("reskin_tool", PostInit)
-	end
+	require("glassicapi/internal/runtime").Env().AddPrefabPostInit("reskin_tool", PostInit)
 end
 
 return function(skins)

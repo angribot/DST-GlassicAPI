@@ -39,8 +39,9 @@ end
 
 local hidden_recipes
 
-local function set_hidden(name, hidden)
-	if TheNet:IsDedicated() or (not hidden and not hidden_recipes) then
+local function hide_from_search(_, name)
+	assert(type(name) == "string" and name ~= "", "Recipes.HideFromSearch requires a non-empty recipe name")
+	if TheNet:IsDedicated() then
 		return
 	end
 
@@ -57,16 +58,10 @@ local function set_hidden(name, hidden)
 			return is_valid(self, recipe_name, ...)
 		end
 	end
-	hidden_recipes[name] = hidden or nil
-end
-
-local function hide_from_search(_, name)
-	assert(type(name) == "string" and name ~= "", "Recipes.HideFromSearch requires a non-empty recipe name")
-	set_hidden(name, true)
+	hidden_recipes[name] = true
 end
 
 return {
-	SetHidden = set_hidden,
 	bound = {
 		SortBefore = sort_before,
 		SortAfter = sort_after,
