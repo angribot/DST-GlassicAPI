@@ -34,8 +34,6 @@ Target DST's Lua 5.1 runtime plus `bit`, not LuaJIT extensions.
 
 ## Testing
 
-During migration, check Night Stories' actual calls and saves first. Separate reproducible migration failures from optional cleanup.
-
 Verify changed behavior with a simulation in a temporary directory outside the repository (e.g. `mktemp -d`); the repository keeps no test cases. Simulate on the game's Lua 5.1 runtime (`uv run --with lupa`, `lupa.lua51`) and load mod files the way `mods.lua` does.
 
 For a refactor, compare old and new traces in order, including return values. Relax a comparison only for noise that old-vs-old also shows, and state it beside the result.
