@@ -25,7 +25,7 @@ changelog = zheng(
 - Query shared data with require("glassicapi"). Loading, binding and querying install no game hooks
 - Assets loads local files from the calling mod's directory. Actions.Register gives each mod its own actions instead of sharing COMMON_ACTION
 - Recipes sorts existing members of a named filter only. Tech extends tech trees synchronously. Register types that support bonuses before loading components/builder
-- The first successful Skins.Register call loads the Glassic rarity and its assets. Owning a new skin does not unlock recipes automatically. Character restrictions apply separately from ownership
+- The first successful Skins.Register call loads the Glassic rarity and assets. New skins do not unlock recipes automatically. Ownership and character restrictions are separate
 - Strings merges strings and loads translations. Require glassicapi/upvalue and glassicapi/tools/translation separately for debugging and translation tools
 ]]
 )
