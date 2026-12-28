@@ -18,8 +18,11 @@ changelog = zheng(
 - Recipes 只对指定分类的已有成员排序。Tech 同步扩展科技树，可加成的科技须在加载 components/builder 前注册
 - 首次成功调用 Skins.Register 时加载玻璃制品稀有度和相关资源。拥有新皮肤不自动解锁配方，角色限制与拥有资格分开判定
 - Strings 合并字符串并加载翻译。通过 glassicapi/upvalue 和 glassicapi/tools/translation 分别引入调试与翻译工具
-- 保留原版升级和附属实体继承的物品外观，同步分片间的洞穴换肤
-- 动态动作选态函数报错时显示注册模组和动作 ID
+- 保留原版升级和附属实体继承的物品外观，在分片间同步被堵住的洞穴、洞穴和楼梯的外观
+- 角色默认皮肤定义无效时，出生和读档使用角色原始外观
+- 动作执行和动态选态函数报错时显示注册模组和动作 ID
+- 配方排序、搜索隐藏和稀有度名称的参数错误显示调用模组
+- Tech.Register 以原版加载 components/builder 的时间为加成科技注册截止点
 ]],
 	[[
 - 5.0 no longer injects GlassicAPI into globals or mod environments. Update all mods that use the old API before loading a save
@@ -29,8 +32,11 @@ changelog = zheng(
 - Recipes sorts existing members of a named filter only. Tech extends tech trees synchronously. Register types that support bonuses before loading components/builder
 - The first successful Skins.Register call loads the Glassic rarity and assets. New skins do not unlock recipes automatically. Ownership and character restrictions are separate
 - Strings merges strings and loads translations. Require glassicapi/upvalue and glassicapi/tools/translation separately for debugging and translation tools
-- Preserve item appearances inherited by vanilla upgrades and attached effects, and mirror cave skins across shards
-- Include the registering mod and action ID in errors from dynamic state selectors
+- Preserve item appearances inherited by vanilla upgrades and attached effects, and mirror Plugged Sinkhole, Sinkhole and Stairs skins across shards
+- Use the character's original appearance on spawn and load if the default skin definition is invalid
+- Include the registering mod and action ID in errors from action functions and dynamic state selectors
+- Identify the calling mod in argument errors for recipe sorting, search hiding and rarity names
+- Tech.Register accepts bonus tech until the game loads components/builder
 ]]
 )
 description = zheng("版本: ", "Version: ")
