@@ -39,6 +39,10 @@ Use `GA` in `modimport` files. In prefabs, use `require("glassicapi")` for share
 
 Use `GLOBAL.TheInventory:CheckClientOwnership(userid, name)` in `modmain.lua` or `modimport` callbacks for inventory ownership and `GA.Skins.CanApply(name, base, userid, character)` for permission to apply a managed skin. A character restriction on a new declaration affects use, not ownership.
 
+A world mod can set `GLOBAL.TUNING.ALLOW_CROSS_CHARACTER_BASE_SKINS = true` after Glassic API loads, on clients and servers. The mod supplies the expanded selection and Wardrobe lists and vanilla spawn validation. Glassic API checks managed base appearances against their original definitions and the character actually wearing them. Both characters must be registered. Only the appearance crosses characters; ownership, character restrictions and event locks still apply to new uses. Saved appearances follow the current setting.
+
+This setting does not change item skins, registration indices, Mods in Menu or the base match required by `Skins.CanApply`.
+
 In 4.99 only, legacy skin grants can reuse existing slots and unlock mod recipes for products without a vanilla skin unlock. When migrating, specify `type = "item"` for item skins and provide gameplay access separately.
 
 ### Extending another mod's tech tree
