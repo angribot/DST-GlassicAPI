@@ -26,7 +26,7 @@ local function InstallSpawn(skins)
 		-- Vanilla validates the character and clothing, but ignores the base
 		-- entirely for mod characters. Never extend the list of legal spawns.
 		local mod = table.contains(MODCHARACTERLIST, character) and (seamless or not table.contains(SEAMLESSSWAP_CHARACTERLIST, character))
-		if requested == character and (accepted == name or mod) and skins.CanApply(name, character, userid, character) then
+		if requested == character and (accepted == name or mod) and skins.CanWear(name, character, userid) then
 			return character, name, ...
 		end
 		return character, skins.DefaultBase(character), ...
@@ -63,7 +63,7 @@ local function InstallSpawn(skins)
 	end
 
 	local function SpawnBase(player, name)
-		if skins.IsManaged(name) and not skins.CanPlayerApply(name, player.prefab, player) then
+		if skins.IsManaged(name) and not skins.CanWear(name, player.prefab, player.userid) then
 			return skins.DefaultBase(player.prefab)
 		end
 		return name
@@ -110,15 +110,11 @@ local function InstallSkinner(skins)
 		return source and source.prefab
 	end
 
-	local function Defined(name, base)
-		return skins.Definition(name) ~= nil and skins.Base(name) == base
-	end
-
 	local load = Skinner.OnLoad
 	Skinner.OnLoad = function(self, data, ...)
 		local base = self.inst.prefab
 		if skins.IsManaged(data.skin_name) then
-			if not Defined(data.skin_name, CopiedBase(self.inst, data) or base) then
+			if not skins.DefinedBase(data.skin_name, CopiedBase(self.inst, data) or base) then
 				data = shallowcopy(data)
 				data.skin_name = nil
 			end
@@ -133,9 +129,9 @@ local function InstallSkinner(skins)
 			return true
 		elseif restored_base then
 			-- Snapshots and stored copies need a definition, not a new grant.
-			return Defined(name, restored_base)
+			return skins.DefinedBase(name, restored_base)
 		end
-		return skins.CanPlayerApply(name, player.prefab, player)
+		return skins.CanWear(name, player.prefab, player.userid)
 	end
 
 	local set = Skinner.SetSkinName
@@ -185,7 +181,7 @@ local function InstallWardrobe(skins)
 	local Wardrobe = require("components/wardrobe")
 
 	local function AllowedSlot(name, slot, doer)
-		return slot == "base" and skins.CanPlayerApply(name, doer.prefab, doer)
+		return slot == "base" and skins.CanWear(name, doer.prefab, doer.userid)
 	end
 
 	-- Wrong-character bases otherwise become explicit requests to clear the

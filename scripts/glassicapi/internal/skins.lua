@@ -142,6 +142,19 @@ local function CanApply(name, base, userid, character)
 	return Definition(name) ~= nil and Base(name) == base and Allowed(name, userid, character)
 end
 
+function skins.CrossEnabled()
+	return TUNING.ALLOW_CROSS_CHARACTER_BASE_SKINS == true and not IsInFrontEnd()
+end
+
+function skins.DefinedBase(name, character)
+	local skin = Definition(name)
+	return skin and IsCharacter(skin.base_prefab) and (skin.base_prefab == character or (skins.CrossEnabled() and IsCharacter(character)))
+end
+
+function skins.CanWear(name, character, userid)
+	return skins.DefinedBase(name, character) and Allowed(name, userid, character)
+end
+
 local function CanPreview(name, character, userid)
 	return Base(name) == character and Definition(name, false, true) ~= nil and Allowed(name, userid, character)
 end
@@ -163,7 +176,7 @@ local function Install()
 	players.Install(skins)
 	require("glassicapi/internal/skinreskin")(skins)
 	if not TheNet:IsDedicated() then
-		require("glassicapi/internal/skinselection")(skins, CanApply, players.StartingItems)
+		require("glassicapi/internal/skinselection")(skins, skins.CanWear, players.StartingItems)
 	end
 	library.AddSimPostInit(ValidateAll)
 	spawn.Install(skins, Allowed)

@@ -1,5 +1,9 @@
 local runtime = require("glassicapi/internal/runtime")
 
+local function HasBases(skins, character)
+	return skins.HasSkins(character) or skins.CrossEnabled()
+end
+
 local function FilterChoices(allowed, character, prefab, choices, ...)
 	for i = #choices, 1, -1 do
 		if not allowed(character, choices[i], prefab) then
@@ -33,7 +37,7 @@ local function InstallLoadout(skins, allowed)
 		if not allowed(character, items.base) then
 			items = shallowcopy(items)
 			items.base = self.selected_skins.base
-		elseif not items.base and skins.HasSkins(character) and self.have_base_option then
+		elseif not items.base and HasBases(skins, character) and self.have_base_option then
 			items.base = skins.DefaultBase(character)
 		end
 		return presets(self, items, ...)
@@ -89,7 +93,7 @@ local function InstallPresets(skins, allowed)
 	local Presets = require("screens/redux/skinpresetspopup")
 	local create = Presets._ctor
 	Presets._ctor = function(self, profile, character, ...)
-		if skins.HasSkins(character) and table.contains(MODCHARACTERLIST, character) then
+		if HasBases(skins, character) and table.contains(MODCHARACTERLIST, character) then
 			return AddIcons(self, create(self, profile, character, ...))
 		end
 		return create(self, profile, character, ...)
@@ -112,7 +116,7 @@ local function InstallExplorer(skins, allowed)
 	local function FilterBases(character, items, ...)
 		-- Missing definitions are absent from `items` but still need reporting.
 		for _, name in ipairs(PREFAB_SKINS[character]) do
-			if not allowed(character, name) then
+			if not allowed(context.selecting, name) then
 				items[name] = nil
 			end
 		end
@@ -120,7 +124,7 @@ local function InstallExplorer(skins, allowed)
 	end
 	local bases = GetCharacterSkinBases
 	GetCharacterSkinBases = function(character, ...)
-		if character == context.selecting and skins.HasSkins(character) then
+		if context.selecting and (character == context.selecting or skins.CrossEnabled()) and skins.HasSkins(character) then
 			return FilterBases(character, bases(character, ...))
 		end
 		return bases(character, ...)
@@ -199,7 +203,12 @@ end
 
 return function(skins, can_select, starting_items)
 	local function Allowed(character, name, base)
-		return not skins.IsManaged(name) or can_select(name, base or character, TheNet:GetUserID(), character)
+		if not skins.IsManaged(name) then
+			return true
+		elseif base then
+			return skins.CanApply(name, base, TheNet:GetUserID(), character)
+		end
+		return can_select(name, character, TheNet:GetUserID())
 	end
 
 	local function Validate(fn)
