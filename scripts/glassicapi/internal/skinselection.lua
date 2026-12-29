@@ -1,6 +1,6 @@
 local runtime = require("glassicapi/internal/runtime")
 
-local function HasBases(skins, character)
+local function SupportsBaseSelection(skins, character)
 	return skins.HasSkins(character) or skins.CrossEnabled()
 end
 
@@ -37,7 +37,7 @@ local function InstallLoadout(skins, allowed)
 		if not allowed(character, items.base) then
 			items = shallowcopy(items)
 			items.base = self.selected_skins.base
-		elseif not items.base and HasBases(skins, character) and self.have_base_option then
+		elseif not items.base and SupportsBaseSelection(skins, character) and self.have_base_option then
 			items.base = skins.DefaultBase(character)
 		end
 		return presets(self, items, ...)
@@ -93,7 +93,7 @@ local function InstallPresets(skins, allowed)
 	local Presets = require("screens/redux/skinpresetspopup")
 	local create = Presets._ctor
 	Presets._ctor = function(self, profile, character, ...)
-		if HasBases(skins, character) and table.contains(MODCHARACTERLIST, character) then
+		if SupportsBaseSelection(skins, character) and table.contains(MODCHARACTERLIST, character) then
 			return AddIcons(self, create(self, profile, character, ...))
 		end
 		return create(self, profile, character, ...)
