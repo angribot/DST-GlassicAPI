@@ -47,7 +47,30 @@ GlassicAPI = {
 	UpdateFloaterAnim = update_floater_anim,
 	BasicInitFn = presentation.MakeBasicInitFn(update_floater_anim),
 }
-GLOBAL.GlassicAPI = GlassicAPI
+
+local warned = {}
+local function warn_deprecated(name)
+	local caller = GLOBAL.debug.getinfo(3, "Sl")
+	name = name or caller.source:match("mods[/\\]([^/\\]+)[/\\]") or caller.short_src
+	if not warned[name] then
+		warned[name] = true
+		print(
+			('[%s] GlassicAPI is deprecated and will be removed in 5.0; use require("glassicapi") instead (first used at %s:%d)'):format(
+				name,
+				caller.source:gsub("^@", ""),
+				caller.currentline
+			)
+		)
+	end
+end
+
+GLOBAL.GlassicAPI = setmetatable({}, {
+	__index = function(_, key)
+		warn_deprecated()
+		return GlassicAPI[key]
+	end,
+	__newindex = GlassicAPI,
+})
 modimport("utils/skinhandler")
 
 ------------------------------------------------------------------------------------------------------------
@@ -300,10 +323,20 @@ end
 
 bind(GlassicAPI, env)
 
+local function warn_on_first_use(bound, name)
+	return setmetatable({}, {
+		__index = function(self, key)
+			warn_deprecated(name)
+			setmetatable(self, { __index = bound })
+			return bound[key]
+		end,
+	})
+end
+
 local initialize_modmain = ModManager.InitializeModMain
 ModManager.InitializeModMain = function(self, _modname, env, mainfile, ...)
 	if mainfile == "modmain.lua" then
-		env.GlassicAPI = bind(setmetatable({}, { __index = GlassicAPI }), env)
+		env.GlassicAPI = warn_on_first_use(bind(setmetatable({}, { __index = GlassicAPI }), env), _modname)
 	end
 	return initialize_modmain(self, _modname, env, mainfile, ...)
 end
