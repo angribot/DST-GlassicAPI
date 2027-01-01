@@ -33,7 +33,7 @@ Use `GA` in `modimport` files. In prefabs, use `require("glassicapi")` for share
 | `SetFloatData(inst, swap_data)` | Call `inst.components.floater:SetSwapData(swap_data)` when both the component and swap data are present. |
 | `AddTech`, `AddPrototyperTrees`, `MergeTechBonus` | Declare types with `GA.Tech.Register`, create a new tree with `GA.Tech.RegisterTree(name, levels)` and update an existing tree with `GA.Tech.ExtendTree(name, levels)`. |
 | `AddRecipe`, `RecipeSortBefore/After` | Use vanilla recipe registration and `GA.Recipes.HideFromSearch` as needed. `GA.Recipes.SortBefore/After` require a named filter with both recipes already in it. |
-| `COMMON_ACTION` | `GA.Actions.Register(id, def)` takes `str`, `fn`, `state` and optional `priority` and `collectors`. Set other properties such as `rmb` on the returned action. Keep existing vanilla `AddAction` calls if they already work. |
+| `COMMON_ACTION` | Use [`GA.Actions.Register`](#registering-actions) for a distinct action ID and code per action in your mod. Keep existing vanilla `AddAction` calls if they already work. |
 | `ShellComponent` | Keep each component's filename and name. Replace `return GlassicAPI.ShellComponent` with `return Class(function(self, inst) self.inst = inst end)`. Use `glassicaction` only for a new marker without a suitable existing component. |
 | `MergeStringsToGLOBAL`, `MergeTranslationFromPO`, `UpvalueUtil` | Use `GA.Strings.Merge`, `GA.Strings.LoadPO` and `require("glassicapi/upvalue")`. Translation tools move to `require("glassicapi/tools/translation")`. |
 
@@ -44,6 +44,34 @@ A world mod can set `GLOBAL.TUNING.ALLOW_CROSS_CHARACTER_BASE_SKINS = true` afte
 This setting does not change item skins, registration indices, Mods in Menu or the base match required by `Skins.CanApply`.
 
 In 4.99 only, legacy skin grants can reuse existing slots and unlock mod recipes for products without a vanilla skin unlock. When migrating, specify `type = "item"` for item skins and provide gameplay access separately.
+
+### Registering actions
+
+Call `GA.Actions.Register(id, def)` in the same order on clients and servers. Choose a globally unique ID. Pass the label in `str` rather than writing `STRINGS.ACTIONS[id]` first: an existing action or label blocks registration.
+
+```lua
+local toggle = GA.Actions.Register("MYMOD_TOGGLE", {
+    str = { ON = "Turn on", OFF = "Turn off" },
+    strfn = function(act) return act.target:HasTag("mymod_on") and "OFF" or "ON" end,
+    fn = ToggleLamp,
+    state = "doshortaction",
+    condition = function(doer) return doer:HasTag("mymod_lamp_user") end,
+    priority = 2, rmb = true, mount_valid = true,
+    collectors = {
+        { type = "SCENE", component = "inspectable", test = function(inst, doer, right)
+            return right and inst:HasTag("mymod_lamp")
+        end },
+    },
+})
+```
+
+Supply `fn(act)` (here `ToggleLamp`), `str` (a string or vanilla label table) and `state` (a state name or a function of `doer, act` returning one). Optional `strfn(act)` selects a label key. The same handler on `wilson` and `wilson_client` checks optional `condition(doer)` before selecting the state. Use visible tags or replicas for client checks.
+
+`Register` returns the same action it registers and leaves `def` unchanged. Each action gets its own deep copy of a label table, so vanilla translation can change nested labels independently even when actions share a definition.
+
+Vanilla `Action(def)` handles options such as `distance` and `invalid_hold_action` and their dependencies: for example, `rangecheckfn` requires `canforce`. Glassic API wraps action callbacks (including `pre_action_cb` and `customarrivecheck`), state selectors, conditions and collector tests to report errors with your mod name and action ID. Wrappers preserve all arguments and return values, including `nil`.
+
+Optional `collectors` form an ordered array. Each `test` receives vanilla arguments without the output list. Actions sharing a type and component in your mod share one collector; don't also call `AddComponentAction` for that pair. Budget 63 registrations per mod including manual calls, and 31 component entries per entity per mod.
 
 ### Extending another mod's tech tree
 
