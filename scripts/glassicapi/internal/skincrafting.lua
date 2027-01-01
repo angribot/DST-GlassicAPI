@@ -28,7 +28,7 @@ end
 -- must not stand in for the missing gameplay unlock on that path either.
 local function HasUnlock(skins, player, product)
 	for _, name in ipairs(PREFAB_SKINS[product]) do
-		if not skins.CosmeticOnly(name) and ((player and TheInventory:CheckClientOwnership(player.userid, name)) or (not player and TheInventory:CheckOwnership(name))) then
+		if not skins.IsManaged(name) and ((player and TheInventory:CheckClientOwnership(player.userid, name)) or (not player and TheInventory:CheckOwnership(name))) then
 			return true
 		end
 	end
@@ -99,7 +99,7 @@ local function InstallBuild(class, skins)
 			local skin
 			if product ~= recipe.name and skins.HasSkins(product) then
 				local name = PREFAB_SKINS[product][request.slot]
-				if skins.MatchesBase(name, product) then
+				if skins.Base(name) == product then
 					skin = name
 				end
 			end
@@ -132,7 +132,7 @@ local function InstallEncoding(class, skins)
 		-- A saved selection can outlive a recipe's old product. Supply an
 		-- empty mapping if the new one lacks an index for this skin.
 		local ids = indices[product]
-		local index = ids and skins.MatchesBase(name, product) and ids[name]
+		local index = ids and skins.Base(name) == product and ids[name]
 		local view = setmetatable({ [key] = { [name] = index and -index } }, { __index = indices })
 		return runtime.WithValue(_G, "PREFAB_SKINS_IDS", view, fn, ...)
 	end

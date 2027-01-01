@@ -5,62 +5,18 @@ local skins = {}
 local declarations = {}
 local groups = {}
 local ordered = {}
-local standard = {}
-standard.__index = standard
 
 function skins.DefaultBase(character)
 	return character .. "_none"
 end
 
-local function CharacterSet(characters, invalid, name)
-	local allowed = {}
-	for _, character in ipairs(characters) do
-		if invalid and not runtime.IsName(character) then
-			invalid(name .. ": expected a character name")
-		end
-		allowed[character] = true
-	end
-	return allowed
-end
-
-local function ActiveEntry(name)
-	local entry = declarations[name]
-	if entry and not entry.removed then
-		return entry
-	end
-end
-
-function standard:Base()
-	return self.base
-end
-
-function standard:MatchesBase(base)
-	-- CanApply returns nil for an unrelated base without alternate grants.
-	return self.base == base or nil
-end
-
-function standard:AcceptItemType(skin)
-	return skin.type == "item"
+local function IsManaged(name)
+	return declarations[name] ~= nil
 end
 
 local function Base(name)
 	local entry = declarations[name]
-	return entry and entry:Base(name)
-end
-
-local function IsManaged(name)
-	local entry = ActiveEntry(name)
-	return entry ~= nil and entry:Base(name) ~= nil
-end
-
-local function MatchesBase(name, base)
-	local entry = declarations[name]
-	return entry ~= nil and entry:MatchesBase(base, name)
-end
-
-function skins.CosmeticOnly(name)
-	local entry = ActiveEntry(name)
-	return entry ~= nil and entry:CosmeticOnly(name)
+	return entry and entry.base
 end
 
 -- Keep network slots in byte order across locales and game builds.
@@ -76,19 +32,13 @@ local function GroupBefore(a, b)
 	return #x < #y
 end
 
-local function IndexGroup(base, names, modname)
+local function IndexGroup(base, names)
 	local list = PREFAB_SKINS[base] or {}
 	local ids = PREFAB_SKINS_IDS[base] or {}
-	local batches = groups[base] or { modname = modname, sortable = {} }
+	local batches = groups[base] or {}
 	groups[base] = batches
 	PREFAB_SKINS[base] = list
 	PREFAB_SKINS_IDS[base] = ids
-	if #names == 0 then
-		return
-	end
-	for _, name in ipairs(names) do
-		batches.sortable[name] = true
-	end
 	batches[#batches + 1] = names
 	table.sort(batches, GroupBefore)
 
@@ -96,7 +46,7 @@ local function IndexGroup(base, names, modname)
 	local slot = 1
 	for _, batch in ipairs(batches) do
 		for _, name in ipairs(batch) do
-			while list[slot] and not batches.sortable[list[slot]] do
+			while list[slot] and Base(list[slot]) ~= base do
 				slot = slot + 1
 			end
 			list[slot] = name
@@ -104,6 +54,11 @@ local function IndexGroup(base, names, modname)
 			slot = slot + 1
 		end
 	end
+end
+
+local function BaseOwner(base)
+	local first_batch = groups[base][1]
+	return declarations[first_batch[1]].modname
 end
 
 local function IsCharacter(base)
@@ -128,15 +83,20 @@ end
 
 -- Resource registration can replace either prefab without reloading this
 -- module. Use the live definitions, including characters registered after us.
-local function Definition(name, report)
+local function Definition(name, report, preview)
 	if not IsManaged(name) then
 		return nil
 	end
 	local entry = declarations[name]
-	local base = Base(name)
+	local base = entry.base
+	local character = IsCharacter(base)
+	-- The Curio Cabinet loads character skins without their playable prefabs.
+	if preview and not character then
+		return nil
+	end
 	local skin = Prefabs[name]
 	local reason
-	if not Prefabs[base] then
+	if not preview and not Prefabs[base] then
 		reason = "missing base prefab"
 	elseif not skin then
 		reason = "missing skin prefab"
@@ -144,18 +104,16 @@ local function Definition(name, report)
 		reason = "expected is_skin"
 	elseif skin.base_prefab ~= base then
 		reason = "wrong base_prefab: " .. tostring(skin.base_prefab)
-	elseif IsCharacter(base) then
+	elseif character then
 		-- AddModCharacter may run after declaration but before the wardrobe
 		-- first asks for bases, even before SimPostInit.
-		if PREFAB_SKINS_IDS[base] and PREFAB_SKINS_IDS[base][name] then
-			AddAffinity(entry, base, name)
-		end
+		AddAffinity(entry, base, name)
 		if skin.type ~= "base" then
 			reason = "expected type 'base'"
 		elseif type(skin.skins) ~= "table" or not runtime.IsName(skin.skins.normal_skin) then
 			reason = "expected non-empty skins.normal_skin"
 		end
-	elseif not entry:AcceptItemType(skin, name, base) then
+	elseif skin.type ~= "item" then
 		reason = "expected type 'item'"
 	end
 	-- Recheck on every use, but don't flood the log when the UI polls.
@@ -169,37 +127,36 @@ local function Definition(name, report)
 	end
 end
 
-function skins.ItemDefinition(name)
-	local skin = Definition(name)
-	if skin and (skin.type == "item" or not IsCharacter(skin.base_prefab)) then
-		return skin
-	end
-end
-
-function standard.CosmeticOnly()
-	return true
-end
-
-function standard:Test(name, userid)
-	return self.owned == nil or runtime.Callback(self.modname, name, self.owned, userid) == true
-end
-
-function standard:Allowed(name, userid, character)
-	return (not self.characters or self.characters[character] == true) and self:Test(name, userid)
-end
-
-function standard:Inventory(name, userid)
-	return self:Test(name, userid), 0
+local function Owned(name, userid)
+	local entry = declarations[name]
+	return entry ~= nil and (entry.owned == nil or runtime.Callback(entry.modname, name, entry.owned, userid) == true)
 end
 
 local function Allowed(name, userid, character)
-	local entry = declarations[name]
 	local event = SKINS_EVENTLOCK[name]
-	return not PREFAB_SKINS_SHOULD_NOT_SELECT[name] and (not event or IsSpecialEventActive(event)) and entry:Allowed(name, userid, character)
+	local characters = declarations[name].characters
+	return not PREFAB_SKINS_SHOULD_NOT_SELECT[name] and (not event or IsSpecialEventActive(event)) and (not characters or characters[character] == true) and Owned(name, userid)
 end
 
 local function CanApply(name, base, userid, character)
-	return Definition(name) ~= nil and MatchesBase(name, base) and Allowed(name, userid, character)
+	return Definition(name) ~= nil and Base(name) == base and Allowed(name, userid, character)
+end
+
+function skins.CrossEnabled()
+	return TUNING.ALLOW_CROSS_CHARACTER_BASE_SKINS == true and not IsInFrontEnd()
+end
+
+function skins.DefinedBase(name, character)
+	local skin = Definition(name)
+	return skin and IsCharacter(skin.base_prefab) and (skin.base_prefab == character or (skins.CrossEnabled() and IsCharacter(character)))
+end
+
+function skins.CanWear(name, character, userid)
+	return skins.DefinedBase(name, character) and Allowed(name, userid, character)
+end
+
+local function CanPreview(name, character, userid)
+	return Base(name) == character and Definition(name, false, true) ~= nil and Allowed(name, userid, character)
 end
 
 local function ValidateAll()
@@ -208,21 +165,22 @@ local function ValidateAll()
 	end
 end
 
-local function Record(name, entry)
-	if #ordered == 0 then
-		require("glassicapi/internal/skininventory").Install(ordered, skins)
-		local players = require("glassicapi/internal/skinplayers")
-		players.Install(skins)
-		require("glassicapi/internal/skinreskin").Install(skins)
-		if not TheNet:IsDedicated() then
-			require("glassicapi/internal/skinselection")(skins, players.StartingItems)
-		end
-		runtime.Env().AddSimPostInit(ValidateAll)
-		spawn.Install(skins, Allowed)
-		require("glassicapi/internal/skincrafting")(skins)
+local function Install()
+	local library = runtime.Env()
+	library.modimport("main/glassicrarity")
+	require("glassicapi/internal/skininventory").Install(ordered, skins)
+	if IsInFrontEnd() then
+		return require("glassicapi/internal/skinselection")(skins, CanPreview)
 	end
-	declarations[name] = entry
-	ordered[#ordered + 1] = name
+	local players = require("glassicapi/internal/skinplayers")
+	players.Install(skins)
+	require("glassicapi/internal/skinreskin")(skins)
+	if not TheNet:IsDedicated() then
+		require("glassicapi/internal/skinselection")(skins, skins.CanWear, players.StartingItems)
+	end
+	library.AddSimPostInit(ValidateAll)
+	spawn.Install(skins, Allowed)
+	require("glassicapi/internal/skincrafting")(skins)
 end
 
 local function Register(mod_env, base, entries)
@@ -253,7 +211,7 @@ local function Register(mod_env, base, entries)
 		elseif declarations[name] then
 			Conflict(name, declarations[name].modname)
 		elseif groups[name] then
-			Conflict(name, groups[name].modname)
+			Conflict(name, BaseOwner(name))
 		elseif IsItemId(name) or PREFAB_SKINS[name] or PREFAB_SKINS_IDS[name] then
 			Conflict(name, "vanilla or external item/prefab")
 		end
@@ -266,10 +224,16 @@ local function Register(mod_env, base, entries)
 			if not runtime.IsArray(entry.characters) then
 				Invalid(name .. ": characters must be an array")
 			end
-			characters = CharacterSet(entry.characters, Invalid, name)
+			characters = {}
+			for _, character in ipairs(entry.characters) do
+				if not runtime.IsName(character) then
+					Invalid(name .. ": expected a character name")
+				end
+				characters[character] = true
+			end
 		end
 		names[i] = name
-		pending[name] = setmetatable({ base = base, modname = modname, owned = entry.owned, characters = characters }, standard)
+		pending[name] = { base = base, modname = modname, owned = entry.owned, characters = characters }
 	end
 
 	-- Prefabs is still being populated. External declarations can already be
@@ -289,27 +253,24 @@ local function Register(mod_env, base, entries)
 		end
 	end
 
+	if next(groups) == nil then
+		Install()
+	end
 	local character = IsCharacter(base)
 	for _, name in ipairs(names) do
-		Record(name, pending[name])
+		ordered[#ordered + 1] = name
+		declarations[name] = pending[name]
 		if character then
 			AddAffinity(pending[name], base, name)
 		end
 	end
-	IndexGroup(base, names, modname)
+	IndexGroup(base, names)
 end
 
--- The 4.99 adapter supplies its own policy, not a second registry or hooks.
-skins.declarations = declarations
-skins.CharacterSet = CharacterSet
-skins.ActiveEntry = ActiveEntry
-skins.AddAffinity = AddAffinity
-skins.Record = Record
-skins.IndexGroup = IndexGroup
 skins.IsCharacter = IsCharacter
 skins.IsManaged = IsManaged
 skins.Base = Base
-skins.MatchesBase = MatchesBase
+skins.Owned = Owned
 skins.Definition = Definition
 skins.CanApply = CanApply
 skins.CanPlayerApply = function(name, base, player)

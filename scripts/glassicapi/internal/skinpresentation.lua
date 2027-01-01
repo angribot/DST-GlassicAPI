@@ -10,21 +10,19 @@ end
 
 -- For ordinary items and placement previews. Special inventory images or
 -- fallback builds still belong in the prefab's own init_fn.
-local function MakeBasicInitFn(update_floater_anim)
-	return function(inst)
-		if not inst.components.placer and not TheWorld.ismastersim then
-			return
-		end
-		inst.AnimState:SetSkin(inst:GetSkinBuild(), inst.AnimState:GetBuild())
-		if inst.components.inventoryitem then
-			local name = inst:GetSkinName()
-			if inst.components.container and inst.components.container:IsOpen() then
-				name = name .. "_open"
-			end
-			inst.components.inventoryitem:ChangeImageName(name)
-		end
-		update_floater_anim(inst)
+local function BasicInitFn(inst)
+	if not inst.components.placer and not TheWorld.ismastersim then
+		return
 	end
+	inst.AnimState:SetSkin(inst:GetSkinBuild(), inst.AnimState:GetBuild())
+	if inst.components.inventoryitem then
+		local name = inst:GetSkinName()
+		if inst.components.container and inst.components.container:IsOpen() then
+			name = name .. "_open"
+		end
+		inst.components.inventoryitem:ChangeImageName(name)
+	end
+	UpdateFloaterAnim(inst)
 end
 
 -- The event runs outside the game's PostInit error wrapper. Keep the original
@@ -83,8 +81,7 @@ end
 
 return {
 	UpdateFloaterAnim = UpdateFloaterAnim,
-	BasicInitFn = MakeBasicInitFn(UpdateFloaterAnim),
-	MakeBasicInitFn = MakeBasicInitFn,
+	BasicInitFn = BasicInitFn,
 	SetOnequipSkinItem = SetOnequipSkinItem,
 	SetRarity = SetRarity,
 }

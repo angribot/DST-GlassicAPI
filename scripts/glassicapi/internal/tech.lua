@@ -51,32 +51,18 @@ local function reserve(fields, name, modname)
 	fields[level], fields[bonus], fields[temp] = name, name, name
 end
 
--- EntityScript loads this exact key. Other spellings create separate classes and bonus setters.
-local function builder_loaded()
-	return package.loaded["components/builder"]
-end
-
-local function existing_fields(except)
-	local fields = { stormlevel = "player_classified.stormlevel" }
-	for _, name in ipairs(TechTree.AVAILABLE_TECH) do
-		if name ~= except then
-			reserve(fields, name)
-		end
-	end
-	for _, name in ipairs(TechTree.BONUS_TECH) do
-		if name ~= except then
-			reserve(fields, name)
-		end
-	end
-	return fields
-end
-
 local function check_entries(modname, entries)
 	if not runtime.IsArray(entries) or #entries == 0 then
 		fail(modname, "expected a non-empty array of technology declarations")
 	end
 
-	local fields = existing_fields()
+	local fields = { stormlevel = "player_classified.stormlevel" }
+	for _, name in ipairs(TechTree.AVAILABLE_TECH) do
+		reserve(fields, name)
+	end
+	for _, name in ipairs(TechTree.BONUS_TECH) do
+		reserve(fields, name)
+	end
 	for _, entry in ipairs(entries) do
 		if type(entry) ~= "table" then
 			fail(modname, "expected a technology declaration")
@@ -85,7 +71,8 @@ local function check_entries(modname, entries)
 		if entry.bonus ~= nil and type(entry.bonus) ~= "boolean" then
 			fail(modname, "%s bonus must be a boolean", entry.name)
 		end
-		if entry.bonus and builder_loaded() then
+		-- EntityScript loads this exact key. Other spellings create separate classes and bonus setters.
+		if entry.bonus and package.loaded["components/builder"] then
 			fail(modname, "%s bonuses must be registered before loading components/builder", entry.name)
 		end
 		reserve(fields, entry.name, modname)
@@ -148,30 +135,6 @@ local function register(mod_env, entries)
 	end
 end
 
--- 4.99 only: merge exact repeats from AddTech, never from Tech.Register.
--- A later legacy caller can request bonuses without duplicating level fields.
-local legacy = {}
-local function add_legacy(mod_env, name, bonus_available)
-	local modname = mod_env.modname
-	if legacy[name] then
-		check_registration(modname, name)
-		reserve(existing_fields(name), name, modname)
-		print(("[%s] AddTech warning: duplicate %s, first declared by %s; reusing the existing type"):format(modname, name, owners[name]))
-	else
-		register(mod_env, { { name = name } })
-		legacy[name] = true
-	end
-
-	if bonus_available then
-		if builder_loaded() then
-			print(("[%s] AddTech warning: declare %s bonuses before loading components/builder; it is too late to add missing bonus setters"):format(modname, name))
-		end
-		if not table.contains(TechTree.BONUS_TECH, name) then
-			insert_type(TechTree.BONUS_TECH, name)
-		end
-	end
-end
-
 local function check_levels(modname, name, levels)
 	if type(levels) ~= "table" then
 		fail(modname, "%s requires a table of technology levels", name)
@@ -211,7 +174,6 @@ local function extend_tree(mod_env, name, levels)
 end
 
 return {
-	AddLegacy = add_legacy,
 	bound = {
 		Register = register,
 		RegisterTree = register_tree,

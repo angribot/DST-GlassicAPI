@@ -109,7 +109,7 @@ local function Install(skins, allowed)
 			return spawn(prefab, ...)
 		end
 
-		local definition = skins.ItemDefinition(name)
+		local definition = skins.Definition(name)
 		local base = prefab:match("[^/]*$")
 		-- Existing items (including migrated items and stack splits) carry
 		-- their stored id, not a requesting user. Never revoke them on load.
@@ -126,13 +126,13 @@ local function Install(skins, allowed)
 			local recipe = controller and controller.placer_recipe
 			if recipe and recipe.placer == base then
 				base = recipe.product
-			elseif controller and not skins.MatchesBase(name, base) then
+			elseif controller and skins.Base(name) ~= base then
 				local item = DeployItem(controller, base, name)
 				if item then
 					-- Deployment carries the kit's stored appearance across a
 					-- trade. Only its actual linked build gets that exemption.
 					local carried = item.skin_id ~= nil and (item.linked_skinname or item:GetSkinBuild()) == name
-					if not definition or not (carried or allowed(name, creator, player.prefab)) then
+					if not definition or definition.type ~= "item" or not (carried or allowed(name, creator, player.prefab)) then
 						return DefaultPreview(name, spawn(prefab, nil, nil, creator))
 					end
 					return FinishSpawn(name, custom, spawn(prefab, ...))
@@ -141,7 +141,7 @@ local function Install(skins, allowed)
 		end
 		-- Vanilla also passes the stored appearance to a different prefab
 		-- (upgrades and attached FX). A request with a user is never a transfer.
-		if not definition or not (saved or (skins.MatchesBase(name, base) and allowed(name, creator, player and player.prefab))) then
+		if not definition or definition.type ~= "item" or not (saved or (definition.base_prefab == base and allowed(name, creator, player and player.prefab))) then
 			return spawn(prefab, nil, nil, creator)
 		end
 		return FinishSpawn(name, custom, spawn(prefab, ...))

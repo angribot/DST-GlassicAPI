@@ -18,11 +18,8 @@ local function Accepts(target, player, name)
 	return true
 end
 
-local inventory = require("glassicapi/internal/skininventory")
-
--- The 4.99 entry point also protects mod characters without any declared
--- skins. Register one PostInit there, independent of inventory installation.
-local function RegisterTool(skins)
+local function InstallTool(skins)
+	local inventory = require("glassicapi/internal/skininventory")
 	local next_skin
 	local function Cast(fn, tool, target, preview, ...)
 		local cast = inventory.cast
@@ -54,17 +51,14 @@ local function RegisterTool(skins)
 			target = redirect
 		end
 		local prefab = target.prefab
-		local mod_character = table.contains(MODCHARACTERLIST, prefab)
-		local managed = skins.HasSkins(prefab) and not Blocked(target, player)
-		local beard = managed and target.components.beard
-		if managed and mod_character and (not beard or not beard.is_skinnable or player ~= target) then
+		if not skins.HasSkins(prefab) or Blocked(target, player) then
+			return fn(...)
+		end
+		local beard = target.components.beard
+		if table.contains(MODCHARACTERLIST, prefab) and (not beard or not beard.is_skinnable or player ~= target) then
 			return false
 		end
-		if preview and mod_character and not table.contains(DST_CHARACTERLIST, prefab) then
-			-- Vanilla's beard and owner checks only recognize DST characters.
-			return runtime.WithValue(DST_CHARACTERLIST, #DST_CHARACTERLIST + 1, prefab, fn, ...)
-		end
-		if not managed or (beard and beard.is_skinnable) then
+		if beard and beard.is_skinnable then
 			return fn(...)
 		end
 		-- Callers may omit the caster; vanilla checks ownership for tool.parent.
@@ -92,7 +86,8 @@ local function RegisterTool(skins)
 	runtime.Env().AddPrefabPostInit("reskin_tool", PostInit)
 end
 
-local function Install(skins)
+return function(skins)
+	InstallTool(skins)
 	local function Finish(target, name, force, ...)
 		spawn.InitItem(target, name, nil, force)
 		return ...
@@ -108,7 +103,8 @@ local function Install(skins)
 		-- A failed native reskin may already have cleared the old skin. Check
 		-- before calling, including when the tool runs its delayed task.
 		local target = Ents[guid]
-		if not target or not skins.ItemDefinition(name) or not skins.MatchesBase(name, target.prefab) then
+		local skin = skins.Definition(name)
+		if not target or not skin or skin.type ~= "item" or skin.base_prefab ~= target.prefab then
 			return
 		end
 		-- Hull:LoadPostPass restores an existing plank with its stored id.
@@ -124,5 +120,3 @@ local function Install(skins)
 		return Finish(target, name, old == name, reskin(...))
 	end
 end
-
-return { RegisterTool = RegisterTool, Install = Install }
