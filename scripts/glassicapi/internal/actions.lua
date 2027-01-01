@@ -146,9 +146,13 @@ local function Register(mod_env, id, def)
 
 	local action = Action(def)
 	action.id = id
-	action.str = def.str
-	action.fn = WrapCallback(modname, id, def.fn)
-	action.strfn = WrapCallback(modname, id, def.strfn)
+	-- TranslateStringTable (translator.lua) rewrites nested action labels in place.
+	action.str = deepcopy(def.str)
+	action.fn = def.fn
+	action.strfn = def.strfn
+	for key, value in pairs(action) do
+		action[key] = WrapCallback(modname, id, value)
+	end
 	mod_env.AddAction(action)
 	owners[id] = modname
 	if def.collectors then

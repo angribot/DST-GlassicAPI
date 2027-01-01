@@ -67,7 +67,9 @@ local toggle = GA.Actions.Register("MYMOD_TOGGLE", {
 
 Supply `fn(act)` (here `ToggleLamp`), `str` (a string or vanilla label table) and `state` (a state name or a function of `doer, act` returning one). Optional `strfn(act)` selects a label key. The same handler on `wilson` and `wilson_client` checks optional `condition(doer)` before selecting the state. Use visible tags or replicas for client checks.
 
-The returned action uses vanilla `Action(def)` options, including `distance` and `invalid_hold_action`. Native option callbacks keep their identity. Glassic API attributes errors in `fn`, `strfn`, `state`, `condition` and collector tests to your mod.
+`Register` returns the same action it registers and leaves `def` unchanged. Each action gets its own deep copy of a label table, so vanilla translation can change nested labels independently even when actions share a definition.
+
+Vanilla `Action(def)` handles options such as `distance` and `invalid_hold_action` and their dependencies: for example, `rangecheckfn` requires `canforce`. Glassic API wraps action callbacks (including `pre_action_cb` and `customarrivecheck`), state selectors, conditions and collector tests to report errors with your mod name and action ID. Wrappers preserve all arguments and return values, including `nil`.
 
 Optional `collectors` form an ordered array. Each `test` receives vanilla arguments without the output list. Actions sharing a type and component in your mod share one collector; don't also call `AddComponentAction` for that pair. Budget 63 registrations per mod including manual calls, and 31 component entries per entity per mod.
 
