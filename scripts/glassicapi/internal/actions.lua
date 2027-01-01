@@ -100,7 +100,7 @@ local function owner(id)
 	end
 end
 
--- Let AddAction validate non-functions and ActionHandler handle fixed states.
+-- Vanilla ActionHandler (stategraph.lua) converts fixed state names to functions.
 local function WrapCallback(modname, id, value)
 	if type(value) ~= "function" then
 		return value
@@ -119,8 +119,23 @@ local function Register(mod_env, id, def)
 	if existing then
 		error(modname .. ": action " .. id .. " already registered by " .. existing)
 	end
+	if type(def) ~= "table" then
+		error(modname .. ": action " .. id .. " needs a definition table")
+	end
+	if type(def.str) ~= "string" and type(def.str) ~= "table" then
+		error(modname .. ": action " .. id .. " str must be a string or table")
+	end
+	if type(def.fn) ~= "function" then
+		error(modname .. ": action " .. id .. " fn must be a function")
+	end
+	if def.strfn ~= nil and type(def.strfn) ~= "function" then
+		error(modname .. ": action " .. id .. " strfn must be a function")
+	end
 	if type(def.state) ~= "function" and not runtime.IsName(def.state) then
 		error(modname .. ": action " .. id .. " needs a state name or function")
+	end
+	if def.condition ~= nil and type(def.condition) ~= "function" then
+		error(modname .. ": action " .. id .. " condition must be a function")
 	end
 	if def.priority ~= nil and type(def.priority) ~= "number" then
 		error(modname .. ": action " .. id .. " priority must be a number")
@@ -129,15 +144,21 @@ local function Register(mod_env, id, def)
 		check_collectors(modname, id, def.collectors)
 	end
 
-	local action = mod_env.AddAction(id, def.str, WrapCallback(modname, id, def.fn))
-	owners[id] = modname
-	if def.priority ~= nil then
-		action.priority = def.priority
+	local action = Action(def)
+	action.id = id
+	-- TranslateStringTable (translator.lua) rewrites nested action labels in place.
+	action.str = deepcopy(def.str)
+	action.fn = def.fn
+	action.strfn = def.strfn
+	for key, value in pairs(action) do
+		action[key] = WrapCallback(modname, id, value)
 	end
+	mod_env.AddAction(action)
+	owners[id] = modname
 	if def.collectors then
 		add_collectors(mod_env, action, def.collectors)
 	end
-	local handler = ActionHandler(action, WrapCallback(modname, id, def.state))
+	local handler = ActionHandler(action, WrapCallback(modname, id, def.state), WrapCallback(modname, id, def.condition))
 	mod_env.AddStategraphActionHandler("wilson", handler)
 	mod_env.AddStategraphActionHandler("wilson_client", handler)
 	return action
