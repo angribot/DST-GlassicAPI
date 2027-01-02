@@ -6,14 +6,18 @@ local function zheng(zh, en)
 	return LOC[locale] or en
 end
 
-version = "4.99.4"
+version = "4.99.5"
 name = "Glassic API"
 author = zheng("鸭子乐园", "Ducklantis")
 changelog = zheng(
 	[[
-- 模组首次使用旧 GlassicAPI 接口时，日志显示模组名和调用位置，提示在 5.0 之前改用 require("glassicapi")
+- Actions.Register 支持原版 Action 构造参数
+- Actions.Register 支持多种动作文本及 strfn
+- Actions.Register 支持通过 condition 设置动作状态的进入条件
+- 动作回调报错时显示注册模组和动作 ID
 
 最近更新：
+- 模组首次使用旧 GlassicAPI 接口时，日志显示模组名和调用位置，提示在 5.0 之前改用 require("glassicapi")
 - 支持通过 TUNING.ALLOW_CROSS_CHARACTER_BASE_SKINS 启用跨角色基础皮肤套用
 - 跨角色套用保留皮肤所有权和角色使用限制
 - 修复其他模组调用清洁扫把的 CastSpell 时省略施法者导致的崩溃
@@ -40,9 +44,13 @@ changelog = zheng(
 - 旧 AddTech 复用重复声明的科技，过晚声明加成时提示同步限制
 ]],
 	[[
-- Log a warning with the mod name and calling line when a mod first uses the legacy GlassicAPI, asking it to move to require("glassicapi") before 5.0
+- Actions.Register supports vanilla Action constructor options
+- Actions.Register supports multiple action labels and strfn
+- Actions.Register supports state entry conditions through condition
+- Action callback errors identify the registering mod and action ID
 
 Recent Changes:
+- Log a warning with the mod name and calling line when a mod first uses the legacy GlassicAPI, asking it to move to require("glassicapi") before 5.0
 - Support cross-character base skins through TUNING.ALLOW_CROSS_CHARACTER_BASE_SKINS
 - Preserve skin ownership and character restrictions when applying another character's base skin
 - Fix a crash when another mod calls CastSpell on the Clean Sweeper without a caster
